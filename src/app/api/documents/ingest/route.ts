@@ -7,9 +7,10 @@
 // ───────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
-import { extractText, getDocumentProxy } from 'unpdf'
+import { getDocumentProxy } from 'unpdf'
 import { extractPptxText } from '@/lib/ai/pptx'
 import { chunkText } from '@/lib/ai/chunk'
+import { extractPdfPages, sanitizeText } from '@/lib/ai/pdfText'
 import { embedText, toVectorLiteral } from '@/lib/ai/embeddings'
 
 export const runtime = 'nodejs'
@@ -75,37 +76,52 @@ export async function POST(req: NextRequest) {
     if (!fileRes.ok) throw new Error('Could not download the uploaded file.')
     const bytes = new Uint8Array(await fileRes.arrayBuffer())
     const isPptx = /\.pptx$/i.test(parsedUrl.pathname)
-    let fullText: string
+
+    // 3) Chunk — PAGE-AWARE. Each chunk keeps the page it came from so citations can
+    //    deep-link to it (#page=N). PDFs go through our own extractor, which also
+    //    repairs Arabic that browser-printed PDFs store as reversed/shaped glyphs.
+    const selected: { content: string; index: number; page: number | null }[] = []
     if (isPptx) {
-      fullText = extractPptxText(bytes)
+      const fullText = sanitizeText(extractPptxText(bytes))
       if (!fullText || fullText.trim().length < 30) {
         throw new Error('No text found in the PowerPoint (are the slides mostly images?).')
       }
+      for (const c of chunkText(fullText)) selected.push({ content: c.content, index: c.index, page: null })
     } else {
       const pdf = await getDocumentProxy(bytes)
-      const { text } = await extractText(pdf, { mergePages: true })
-      fullText = Array.isArray(text) ? text.join('\n\n') : text
-      if (!fullText || fullText.trim().length < 30) {
+      const pages = await extractPdfPages(pdf)               // one clean string per page, logical order
+      if (!pages.join('').trim() || pages.join('').trim().length < 30) {
         throw new Error('No extractable text found (is this a scanned/image-only PDF?).')
       }
+      let idx = 0
+      for (let p = 0; p < pages.length && selected.length < MAX_CHUNKS; p++) {
+        for (const c of chunkText(pages[p])) {
+          if (selected.length >= MAX_CHUNKS) break
+          selected.push({ content: c.content, index: idx++, page: p + 1 })
+        }
+      }
     }
+    if (selected.length === 0) throw new Error('Document produced no usable text chunks.')
 
-    // 3) Chunk.
-    const chunks = chunkText(fullText)
-    if (chunks.length === 0) throw new Error('Document produced no usable text chunks.')
-    const selected = chunks.slice(0, MAX_CHUNKS)
-
-    // 4) Embed + collect rows.
-    const rows = []
-    for (const c of selected) {
-      const embedding = await embedText(c.content, 'RETRIEVAL_DOCUMENT')
-      rows.push({
+    // 4) Embed + collect rows. Done in small concurrent batches so an 80-chunk document
+    //    finishes well inside the function's time budget; each embedding still gets a long
+    //    deadline + 429/5xx retry so a transient free-tier quota blip never leaves the whole
+    //    document unindexed (the bug that silently dropped earlier uploads).
+    const CONCURRENCY = 4
+    const rows: { document_id: string; course: string; content: string; embedding: string; chunk_index: number; page: number | null }[] = []
+    for (let i = 0; i < selected.length; i += CONCURRENCY) {
+      const batch = selected.slice(i, i + CONCURRENCY)
+      const embedded = await Promise.all(
+        batch.map((c) => embedText(c.content, 'RETRIEVAL_DOCUMENT', { timeoutMs: 15000, retries: 4 }))
+      )
+      batch.forEach((c, j) => rows.push({
         document_id: doc.id,
         course,
         content: c.content,
-        embedding: toVectorLiteral(embedding),
+        embedding: toVectorLiteral(embedded[j]),
         chunk_index: c.index,
-      })
+        page: c.page,
+      }))
     }
 
     // 5) Store chunks + mark ready.
@@ -121,7 +137,7 @@ export async function POST(req: NextRequest) {
       ok: true,
       documentId: doc.id,
       chunksStored: rows.length,
-      truncated: chunks.length > MAX_CHUNKS,
+      truncated: selected.length >= MAX_CHUNKS,
     })
   } catch (e: any) {
     await supabase
