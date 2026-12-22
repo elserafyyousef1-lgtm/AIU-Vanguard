@@ -17,7 +17,7 @@ import { COURSES } from '@/lib/data/courses'
 import toast from 'react-hot-toast'
 import {
   Plus, Trash2, FileText, Video, Link as LinkIcon, BookOpen,
-  ChevronDown, ChevronRight, Loader2, Upload, GraduationCap, GripVertical,
+  ChevronDown, ChevronRight, Loader2, Upload, GraduationCap, GripVertical, Sparkles, RefreshCw,
 } from 'lucide-react'
 
 const ICON: Record<string, any> = {
@@ -26,13 +26,17 @@ const ICON: Record<string, any> = {
   page: FileText, link: LinkIcon, discussion: FileText,
 }
 
+// What the AI tutor knows about an uploaded file (staff only).
+interface AiDoc { module_id: string | null; file_url: string | null; status: string; error: string | null; chunk_count: number | null }
+const isIndexable = (url?: string | null) => !!url && /\/storage\//.test(url) && /\.(pdf|pptx)(?:$|[?#])/i.test(url)
+
 const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
 
 export default function CourseModulesPage() {
   const params = useParams()
   const slug = String(params?.slug || '').toUpperCase()
   const supabase = createClient()
-  const { isAdmin, myCourses, userId, loading: authLoading } = useAuth()
+  const { isAdmin, isStaff, myCourses, userId, loading: authLoading } = useAuth()
 
   const [course, setCourse] = useState<{ id: string; code: string; title: string } | null>(null)
   const [weeks, setWeeks] = useState<any[]>([])
@@ -41,7 +45,11 @@ export default function CourseModulesPage() {
   const [loading, setLoading] = useState(true)
   const [busy, setBusy] = useState(false)
 
+  const [aiDocs, setAiDocs] = useState<AiDoc[]>([])
+  const [indexing, setIndexing] = useState<Record<string, string>>({})   // module id → progress label
+
   const canManage = isAdmin || myCourses.includes(slug)
+  const canIndex = canManage && isStaff      // same roles the indexing route accepts
   const meta = COURSES[slug]
 
   const load = useCallback(async () => {
@@ -64,6 +72,49 @@ export default function CourseModulesPage() {
   }, [slug])
 
   useEffect(() => { load() }, [load])
+
+  const loadAiDocs = useCallback(async () => {
+    const { data } = await supabase.from('course_documents')
+      .select('module_id, file_url, status, error, chunk_count').eq('course', slug).order('created_at', { ascending: false })
+    setAiDocs((data as AiDoc[]) || [])
+  }, [slug])
+  useEffect(() => { if (canIndex) loadAiDocs() }, [canIndex, loadAiDocs])
+
+  // Index one file for the AI tutor. The server stores as much as it can per request, so keep
+  // asking until it says done; when the free AI quota runs out, wait a little and continue.
+  const indexModule = async (m: { id: string; title: string; file_url: string }) => {
+    if (indexing[m.id]) return
+    const label = (t: string) => setIndexing(x => ({ ...x, [m.id]: t }))
+    const wait = (sec: number) => new Promise(r => setTimeout(r, sec * 1000))
+    label('…')
+    let stored = -1, stuck = 0, finalError = ''
+    for (let i = 0; i < 40; i++) {
+      let r: Response | null = null
+      let j: any = null
+      try {
+        r = await fetch('/api/documents/ingest', {
+          method: 'POST', headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ course: slug, title: m.title, fileUrl: m.file_url, moduleId: m.id }),
+        })
+        j = await r.json()
+      } catch { /* network drop or server timeout → counts as no progress below */ }
+      if (j?.ok && j.done) {
+        toast.success(`AI indexed ${m.title}: ${j.chunksStored} sections${j.truncated ? ' (file is too long, the end is not included)' : ''}`)
+        finalError = ''; stored = j.chunksStored
+        break
+      }
+      const quota = j?.stop === 'quota' || r?.status === 429 || /\((?:429|5\d\d)\)|timeout|aborted/i.test(j?.error || '')
+      if (r && !r.ok && !quota && r.status < 502) { finalError = j?.error || 'Indexing failed.'; break }   // a real problem (e.g. scanned PDF)
+      if (j?.ok && j.chunksStored > stored) { stored = j.chunksStored; stuck = 0; label(`${j.chunksStored}/${j.total}`) }
+      else stuck++
+      finalError = 'The AI quota is used up for now. What was indexed is saved — press the button later to continue.'
+      if (stuck >= 3) break
+      if (quota || !j) await wait(quota ? 20 : 5)
+    }
+    if (finalError) toast.error(`${m.title}: ${finalError}`, { duration: 8000 })
+    setIndexing(x => { const c = { ...x }; delete c[m.id]; return c })
+    loadAiDocs()
+  }
 
   const addWeek = async () => {
     if (!course) return
@@ -112,12 +163,12 @@ export default function CourseModulesPage() {
         .insert({ week_id: weekId, title, type: 'file', file_url: pub.publicUrl, order_index: count, created_by: userId })
         .select().single()
       if (error) throw error
-      toast.success('Uploaded. Indexing for the AI tutor…')
-      // Fire-and-forget: index the PDF so the tutor can answer from it (RAG).
-      fetch('/api/documents/ingest', {
-        method: 'POST', headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ course: slug, title, fileUrl: pub.publicUrl, moduleId: (mod as any).id }),
-      }).then(r => r.json()).then(j => { if (j?.ok) toast.success(`AI indexed ${j.chunksStored} sections`) }).catch(() => {})
+      if (canIndex) {
+        toast.success('Uploaded. Indexing for the AI tutor…')
+        indexModule({ id: (mod as any).id, title, file_url: pub.publicUrl })   // runs in the background
+      } else {
+        toast.success('Uploaded. A doctor or admin needs to index it for the AI tutor.')
+      }
       load()
     } catch (e: any) {
       toast.error(e?.message || 'Upload failed.')
@@ -301,6 +352,10 @@ export default function CourseModulesPage() {
                                 : <span style={{ color: 'var(--t)', fontSize: 14 }}>{m.title}</span>}
                               {m.body && <p style={{ fontSize: 12.5, color: 'var(--t3)', marginTop: 3, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{m.body}</p>}
                             </div>
+                            {canIndex && isIndexable(m.file_url) && (
+                              <AiStatus doc={aiDocs.find(d => d.module_id === m.id) || aiDocs.find(d => !d.module_id && d.file_url === m.file_url)}
+                                progress={indexing[m.id]} onIndex={() => indexModule(m)} />
+                            )}
                             <span style={{ fontSize: 11, color: 'var(--t3)', textTransform: 'uppercase', flexShrink: 0, marginTop: 2 }}>{m.type}</span>
                             {canManage && <button onClick={() => delModule(m.id)} style={iconBtn} title="Delete"><Trash2 size={13} /></button>}
                           </div>
@@ -337,6 +392,27 @@ export default function CourseModulesPage() {
         )}
       </main>
     </div>
+  )
+}
+
+// Staff-only: can the AI read this file? + (re-)index button.
+function AiStatus({ doc, progress, onIndex }: { doc?: AiDoc; progress?: string; onIndex: () => void }) {
+  const n = doc?.chunk_count || 0
+  const [text, color, tip] =
+    progress ? [`AI ${progress}`, 'var(--t2)', 'Indexing… keep this page open']
+    : !doc ? ['AI: not indexed', '#d9a441', 'The AI tutor has not read this file yet']
+    : doc.status === 'ready' && !doc.error ? [`AI ✓ ${n}`, '#3fae6a', `The AI tutor can use all of this file (${n} sections)`]
+    : doc.status === 'ready' ? ['AI: partly', '#d9a441', doc.error || '']
+    : doc.status === 'failed' ? ["AI can't read it", '#ef4444', doc.error || 'Indexing failed']
+    : ['AI: not finished', '#d9a441', 'Indexing stopped before it finished — press to continue']
+  return (
+    <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, fontSize: 11, color }}>
+      <span title={tip} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2 }}><Sparkles size={11} /> {text}</span>
+      <button onClick={onIndex} disabled={!!progress} title={doc ? 'Re-index for the AI tutor' : 'Index for the AI tutor'} aria-label={doc ? 'Re-index for the AI tutor' : 'Index for the AI tutor'}
+        style={{ ...iconBtn, cursor: progress ? 'wait' : 'pointer' }}>
+        {progress ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+      </button>
+    </span>
   )
 }
 

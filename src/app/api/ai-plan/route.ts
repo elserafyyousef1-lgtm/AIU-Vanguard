@@ -6,17 +6,15 @@
 // ═══════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server'
-import { retrieveCourseContext } from '@/lib/ai/retrieval'
+import { sampleCourse, asMaterial } from '@/lib/ai/retrieval'
+import { askJson } from '@/lib/ai/claude'
 import { createClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
-export const maxDuration = 45
+export const maxDuration = 60
 
 const RATE_LIMIT = 6
 const RATE_WINDOW_SECONDS = 60
-
-const GEMINI_MODEL = 'gemini-2.5-flash'
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
@@ -46,16 +44,19 @@ export async function POST(req: NextRequest) {
   const daysLeft = Math.min(30, Math.max(1, Math.round(Number(body.daysLeft) || 7)))
   const hoursPerDay = Math.min(12, Math.max(1, Math.round(Number(body.hoursPerDay) || 2)))
 
-  const [{ context: ragContext }, weakData] = await Promise.all([
-    retrieveCourseContext(courseSlug, 'full syllabus: all key topics, concepts, and problem types for the final exam'),
+  // A plan needs the whole syllabus, not a few matching passages: read the opening lines of ~40
+  // passages spread over every document, in course order.
+  const [passages, weakData] = await Promise.all([
+    sampleCourse(courseSlug, { passages: 40, clip: 420 }),
     supabase.rpc('ai_weak_topics', { p_course: courseSlug, p_limit: 6 }),
   ])
   const weakTopics = Array.isArray((weakData as any)?.data)
     ? ((weakData as any).data as Array<{ topic: string }>).map(w => w.topic).filter(Boolean).map(t => t.slice(0, 120)).slice(0, 6)
     : []
 
+  const ragContext = asMaterial(passages)
   const grounding = ragContext
-    ? `Draw the topics from these course materials (this is the real syllabus):\n\n--- COURSE MATERIALS ---\n${ragContext}`
+    ? `Draw the topics from these course materials (short extracts in course order — this is the real syllabus; cover it from start to end):\n\n--- COURSE MATERIALS ---\n${ragContext}`
     : `No uploaded materials were found, so use standard topics for this course. Keep it accurate.`
 
   const systemInstruction = [
@@ -78,7 +79,8 @@ export async function POST(req: NextRequest) {
     systemInstruction: { parts: [{ text: systemInstruction }] },
     generationConfig: {
       temperature: 0.7,
-      maxOutputTokens: Math.min(8000, 800 + daysLeft * 260),
+      maxOutputTokens: Math.min(16000, 2000 + daysLeft * 450),
+      thinkingConfig: { thinkingBudget: 0 },   // otherwise hidden thinking eats the budget and long plans get cut off
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
@@ -102,20 +104,14 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(GEMINI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(requestBody),
-    })
-    if (!upstream.ok) {
-      const msg = upstream.status === 429
+    const { raw, status } = await askJson(apiKey, requestBody, { timeoutMs: 55_000, effort: 'low' })
+    if (status !== 200) {
+      const msg = status === 429
         ? 'The planner is busy right now. Please try again in a moment.'
         : 'Could not build the plan right now. Please try again.'
       return NextResponse.json({ error: msg }, { status: 502 })
     }
 
-    const data = await upstream.json()
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text
     if (!raw) return NextResponse.json({ error: 'Empty response. Please try again.' }, { status: 502 })
 
     let parsed: any

@@ -146,6 +146,8 @@ export interface AIMessage {
   timestamp: string
   sources?: AISource[]
   image?: string        // data URL of an attached image (Vision), shown on the user's bubble
+  hadImage?: boolean    // an image was attached but isn't kept after the panel closes
+  error?: boolean       // a failure notice, not an answer: offers retry, never sent back to the model
   grounded?: 'grounded' | 'ungrounded' | 'none'  // was the answer from course materials? ('none' = course has none)
 }
 

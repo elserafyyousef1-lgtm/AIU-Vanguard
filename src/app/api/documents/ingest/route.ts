@@ -3,6 +3,7 @@
 // Staff-only RAG ingestion. Given an uploaded PDF (course, title,
 // fileUrl), it: downloads → extracts text → chunks → embeds →
 // stores chunks in `document_chunks` for retrieval by the tutor.
+// Safe to call again for the same module: it resumes, or re-indexes if the text changed.
 // Auth: the staff member's session (RLS also enforces staff-write).
 // ───────────────────────────────────────────────────────────
 import { NextRequest, NextResponse } from 'next/server'
@@ -16,8 +17,10 @@ import { embedText, toVectorLiteral } from '@/lib/ai/embeddings'
 export const runtime = 'nodejs'
 export const maxDuration = 60
 
-// Cap chunks per request so a huge PDF can't blow the function time budget.
-const MAX_CHUNKS = 80
+// Indexing is RESUMABLE: one request stores as much as it can inside its time budget, and calling
+// again with the same module continues from there. So long documents are indexed to the last page
+// (a fixed 80-section cap used to drop the end of them silently). This cap is only a safety net.
+const MAX_CHUNKS = 800
 const STAFF = ['owner', 'admin', 'doctor']
 
 export async function POST(req: NextRequest) {
@@ -31,8 +34,9 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'Only staff can upload course materials.' }, { status: 403 })
   }
 
-  // Ingestion runs embeddings (cost) — global rate limit: 10 per 5 minutes per user.
-  const { data: rlOk } = await supabase.rpc('rate_limit_hit', { p_bucket: `ingest:${user.id}`, p_max: 10, p_window: 300 })
+  // Ingestion runs embeddings (cost) — global rate limit per user. A long document takes several
+  // requests, so this allows for a few documents being indexed at once.
+  const { data: rlOk } = await supabase.rpc('rate_limit_hit', { p_bucket: `ingest:${user.id}`, p_max: 30, p_window: 300 })
   if (rlOk === false) {
     return NextResponse.json({ error: 'Too many uploads. Please wait a few minutes and try again.' }, { status: 429 })
   }
@@ -59,15 +63,36 @@ export async function POST(req: NextRequest) {
     return NextResponse.json({ error: 'fileUrl must be an uploaded course-materials file.' }, { status: 400 })
   }
 
-  // 1) Record the document as "processing".
-  const { data: doc, error: docErr } = await supabase
-    .from('course_documents')
-    .insert({ course, title, file_url: fileUrl, module_id: moduleId, uploaded_by: user.id, status: 'processing' })
-    .select()
-    .single()
-  if (docErr || !doc) {
-    return NextResponse.json({ error: 'Could not create the document record.' }, { status: 500 })
+  // 1) Find this module's document record (re-index / continue), or create it.
+  let doc: { id: string } | null = null
+  if (moduleId) {
+    const { data } = await supabase.from('course_documents')
+      .select('id').eq('course', course).eq('module_id', moduleId).eq('file_url', fileUrl)
+      .order('created_at', { ascending: false }).limit(1).maybeSingle()
+    doc = data
+    if (!doc) {
+      // Early uploads were recorded without their module — adopt that record instead of adding a second copy.
+      const { data: old } = await supabase.from('course_documents')
+        .select('id').eq('course', course).is('module_id', null).eq('file_url', fileUrl)
+        .order('created_at', { ascending: false }).limit(1).maybeSingle()
+      if (old) {
+        await supabase.from('course_documents').update({ module_id: moduleId }).eq('id', old.id)
+        doc = old
+      }
+    }
   }
+  if (!doc) {
+    const { data, error } = await supabase
+      .from('course_documents')
+      .insert({ course, title, file_url: fileUrl, module_id: moduleId, uploaded_by: user.id, status: 'processing' })
+      .select('id')
+      .single()
+    if (error || !data) return NextResponse.json({ error: 'Could not create the document record.' }, { status: 500 })
+    doc = data
+  }
+  const docId = doc.id
+  const startedAt = Date.now()
+  let kept = 0   // sections of the CURRENT text that are stored — decides ready vs failed below
 
   try {
     // 2) Download + extract text. PDFs go through unpdf; PowerPoint (.pptx)
@@ -94,83 +119,94 @@ export async function POST(req: NextRequest) {
         throw new Error('No extractable text found (is this a scanned/image-only PDF?).')
       }
       let idx = 0
-      for (let p = 0; p < pages.length && selected.length < MAX_CHUNKS; p++) {
-        for (const c of chunkText(pages[p])) {
-          if (selected.length >= MAX_CHUNKS) break
-          selected.push({ content: c.content, index: idx++, page: p + 1 })
-        }
+      for (let p = 0; p < pages.length; p++) {
+        for (const c of chunkText(pages[p])) selected.push({ content: c.content, index: idx++, page: p + 1 })
       }
     }
     if (selected.length === 0) throw new Error('Document produced no usable text chunks.')
 
-    // 4) Embed + store INCREMENTALLY, in small concurrent batches, under a hard time budget.
-    //    Each batch is embedded then inserted right away, so progress is durable: if a batch
-    //    hits the free-tier quota (429) or we approach the serverless deadline, we stop and
-    //    keep everything already stored instead of losing the whole job. This is what makes a
-    //    quota blip survivable — the old all-at-once insert meant a mid-run timeout left the
-    //    document stuck at "processing" forever with zero chunks.
+    const truncated = selected.length > MAX_CHUNKS
+    if (truncated) selected.length = MAX_CHUNKS
+
+    // 4) What is already stored? A stored section counts only if its text is identical to what we
+    //    extract today; anything else (older extraction, duplicates) is stale. Stale rows are
+    //    deleted at the very end, so a re-index that stops half-way never loses a working index.
+    const want = new Map(selected.map((c) => [c.index, c.content]))
+    const have = new Set<number>()
+    const stale: string[] = []
+    for (let from = 0; ; from += 500) {
+      const { data: rows, error } = await supabase.from('document_chunks')
+        .select('id, chunk_index, content').eq('document_id', docId).order('id').range(from, from + 499)
+      if (error) throw new Error('Could not read the existing index: ' + error.message)
+      for (const r of rows || []) {
+        if (!have.has(r.chunk_index) && want.get(r.chunk_index) === r.content) have.add(r.chunk_index)
+        else stale.push(r.id)
+      }
+      if (!rows || rows.length < 500) break
+    }
+    kept = have.size
+    const missing = selected.filter((c) => !have.has(c.index))
+
+    // 5) Embed + store in small batches under a hard time budget. Each batch is saved right away,
+    //    so a quota limit (429) or the deadline only pauses the job; the next call continues it.
     const CONCURRENCY = 4
-    const DEADLINE_MS = 50_000           // finalize well before Vercel's 60s hard kill
-    const startedAt = Date.now()
-    let stored = 0
-    let stoppedEarly = false
+    const DEADLINE_MS = 36_000           // a batch may still take ~12s+ after this check; Vercel kills at 60s
+    let stop: 'time' | 'quota' | null = null
     let lastEmbedErr = ''
 
-    for (let i = 0; i < selected.length; i += CONCURRENCY) {
-      if (Date.now() - startedAt > DEADLINE_MS) { stoppedEarly = true; break }
-      const batch = selected.slice(i, i + CONCURRENCY)
+    for (let i = 0; i < missing.length; i += CONCURRENCY) {
+      if (Date.now() - startedAt > DEADLINE_MS) { stop = 'time'; break }
+      const batch = missing.slice(i, i + CONCURRENCY)
       let embedded: number[][]
       try {
         embedded = await Promise.all(
-          batch.map((c) => embedText(c.content, 'RETRIEVAL_DOCUMENT', { timeoutMs: 12000, retries: 2 }))
+          batch.map((c) => embedText(c.content, 'RETRIEVAL_DOCUMENT', { timeoutMs: 7000, retries: 1 }))
         )
       } catch (e: any) {
-        // Embedding this batch failed (usually a free-tier 429). Keep what's already stored
-        // and stop — the document stays usable and can be re-indexed for the rest later.
         lastEmbedErr = String(e?.message || e)
-        stoppedEarly = true
+        stop = 'quota'
         break
       }
-      const batchRows = batch.map((c, j) => ({
-        document_id: doc.id,
+      const { error: insErr } = await supabase.from('document_chunks').insert(batch.map((c, j) => ({
+        document_id: docId,
         course,
         content: c.content,
         embedding: toVectorLiteral(embedded[j]),
         chunk_index: c.index,
         page: c.page,
-      }))
-      const { error: insErr } = await supabase.from('document_chunks').insert(batchRows)
+      })))
       if (insErr) throw new Error('Could not store chunks: ' + insErr.message)  // data problem, not quota → fatal
-      stored += batchRows.length
+      kept += batch.length
     }
 
-    // 5) Finalize with a TERMINAL status. Zero stored ⇒ genuine failure (retryable, not stuck).
-    if (stored === 0) {
-      throw new Error(lastEmbedErr || 'Embedding produced no chunks (free-tier quota — retry in a minute).')
+    if (kept === 0) throw new Error(lastEmbedErr || 'Embedding produced no chunks (free-tier quota — retry in a minute).')
+
+    // 6) Finalize. `ready` = the tutor can use it; `error` says honestly when it is not complete yet.
+    const done = kept >= selected.length
+    if (done) {
+      for (let i = 0; i < stale.length; i += 100) {
+        await supabase.from('document_chunks').delete().in('id', stale.slice(i, i + 100))
+      }
     }
-    const complete = stored >= selected.length
     await supabase
       .from('course_documents')
       .update({
         status: 'ready',
-        chunk_count: stored,
-        error: complete ? null : `Indexed ${stored}/${selected.length} sections (quota/time limit — re-upload to finish).`,
+        chunk_count: kept,
+        error: !done ? `Indexed ${kept}/${selected.length} sections — press re-index to continue.`
+          : truncated ? `Very long document: only the first ${MAX_CHUNKS} sections are indexed.` : null,
       })
-      .eq('id', doc.id)
+      .eq('id', docId)
 
-    return NextResponse.json({
-      ok: true,
-      documentId: doc.id,
-      chunksStored: stored,
-      partial: !complete,
-      stoppedEarly,
-      truncated: selected.length >= MAX_CHUNKS,
-    })
+    return NextResponse.json({ ok: true, documentId: docId, chunksStored: kept, total: selected.length, done, stop, truncated })
   } catch (e: any) {
+    // Sections stored so far still work for students, so only call it failed when there are none.
+    // (kept is 0 when we failed before reading the index — check the table instead of guessing.)
+    const { count } = await supabase.from('document_chunks').select('id', { count: 'exact', head: true }).eq('document_id', docId)
     await supabase
       .from('course_documents')
-      .update({ status: 'failed', error: String(e?.message || e).slice(0, 300) })
-      .eq('id', doc.id)
+      .update({ status: (count ?? kept) > 0 ? 'ready' : 'failed', chunk_count: count ?? kept, error: String(e?.message || e).slice(0, 300) })
+      .eq('id', docId)
     return NextResponse.json({ error: e?.message || 'Ingestion failed.' }, { status: 500 })
   }
 }

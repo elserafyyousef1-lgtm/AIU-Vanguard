@@ -1,31 +1,29 @@
 // src/app/api/ai-tutor/route.ts
 // ═══════════════════════════════════════════════════════════
-// SECURE AI PROXY (Google Gemini — free tier)
-// The browser talks to THIS route. This route talks to Gemini.
+// SECURE AI PROXY (Claude — paid key; Gemini free tier as the backup)
+// The browser talks to THIS route. This route talks to the AI.
 // The API key never leaves the server — students never see it.
 // ═══════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server'
 import { retrieveCourseContext } from '@/lib/ai/retrieval'
 import { masteryNote } from '@/lib/ai/mastery'
+import { retrievalQuery } from '@/lib/ai/ragQuery'
+import { cleanHistory } from '@/lib/ai/history'
+import { callGemini, geminiText } from '@/lib/ai/gemini'
+import { CUT_MARK } from '@/lib/ai/cut'
+import { startClaude } from '@/lib/ai/claude'
+import { noticeOutOfCredit } from '@/lib/ai/creditNotice'
 import { createClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
-export const maxDuration = 30
+export const maxDuration = 60
 
 // Rate limiting is enforced in Postgres (public.rate_limit_hit) so the limit is GLOBAL
 // across all serverless instances — an in-memory Map would only limit per instance, which
 // an attacker rotating instances could bypass. 20 requests / 60s / user.
 const RATE_LIMIT = 20
 const RATE_WINDOW_SECONDS = 60
-
-// Pinned to a specific fast model. The `gemini-flash-latest` alias was silently repointed
-// by Google to gemini-3.5-flash, which "thinks" by default and took 30–50s per reply.
-// gemini-2.5-flash answers in ~3s and is pinned so an alias change can't slow us down again.
-const GEMINI_MODEL = 'gemini-2.5-flash'
-// Streaming endpoint (Server-Sent Events) so the answer appears word-by-word, like a premium
-// chat — closing the "feel" gap with ChatGPT while our answers stay course-grounded.
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:streamGenerateContent?alt=sse`
 
 export async function POST(req: NextRequest) {
   const apiKey = process.env.GEMINI_API_KEY
@@ -68,17 +66,9 @@ export async function POST(req: NextRequest) {
 
   const { system, messages, courseSlug, image } = body
 
-  if (!Array.isArray(messages) || messages.length === 0) {
-    return NextResponse.json({ error: 'No messages provided.' }, { status: 400 })
-  }
-  if (messages.length > 30) {
-    return NextResponse.json({ error: 'Conversation too long.' }, { status: 400 })
-  }
-  for (const m of messages) {
-    if (typeof m.content !== 'string' || m.content.length > 4000) {
-      return NextResponse.json({ error: 'Message too long.' }, { status: 400 })
-    }
-  }
+  const history = cleanHistory(messages)
+  if ('error' in history) return NextResponse.json({ error: history.error }, { status: 400 })
+  const turns = history.turns
 
   // Optional attached image (Vision). Validate hard: must be an image mime and within a size
   // cap (~5MB of base64) so a caller can't push a huge blob through the shared key.
@@ -93,20 +83,54 @@ export async function POST(req: NextRequest) {
   }
 
   // RAG: ground the answer in uploaded course materials (best-effort, never blocks).
-  const lastUser = [...messages].reverse().find((m) => m.role === 'user')?.content || ''
   const [{ context: ragContext, sources, hasMaterials }, mastery] = await Promise.all([
-    retrieveCourseContext(courseSlug, lastUser),
+    retrieveCourseContext(courseSlug, retrievalQuery(turns)),
     masteryNote(courseSlug),
   ])
   // Honesty signal: was this answer grounded in the course's own materials, or general knowledge?
   // 'none' = the course has nothing uploaded, so we don't nag the student about it.
   const groundedState = ragContext ? 'grounded' : (hasMaterials ? 'ungrounded' : 'none')
-  const groundedSystem = (ragContext
-    ? `${system || ''}\n\n--- COURSE MATERIALS (authoritative; use as the primary source. If the answer is not in them, rely on your own knowledge and make clear what is certain) ---\n${ragContext}`
-    : (system || '')) + mastery
+  const extra = (ragContext
+    ? `\n\n--- COURSE MATERIALS (authoritative; use as the primary source. If the answer is not in them, rely on your own knowledge and make clear what is certain) ---\n${ragContext}`
+    : '') + mastery
+  const groundedSystem = (system || '') + extra
+
+  // Sources travel in a header (base64 UTF-8) so they arrive with the response start, separate from
+  // the text. The client renders them as "from <document>" chips: proof it used real materials.
+  const headers: Record<string, string> = {
+    'Content-Type': 'text/plain; charset=utf-8',
+    'Cache-Control': 'no-cache',
+    'X-Grounded': groundedState,
+  }
+  if (sources.length) headers['X-Sources'] = Buffer.from(JSON.stringify(sources), 'utf8').toString('base64')
+
+  // Main AI: Claude. Any failure before the first word falls through to Gemini below.
+  try {
+    const { first, rest } = await startClaude({
+      system: system || '', context: extra, turns, image: imagePart?.inlineData, signal: req.signal,
+    })
+    const encoder = new TextEncoder()
+    const stream = new ReadableStream<Uint8Array>({
+      async start(controller) {
+        try {
+          controller.enqueue(encoder.encode(first))
+          for await (const text of rest) controller.enqueue(encoder.encode(text))
+          controller.close()
+        } catch {
+          try { controller.enqueue(encoder.encode(CUT_MARK)); controller.close() } catch { /* the client already left */ }
+        }
+      },
+      cancel() { rest.return(undefined).catch(() => {}) },   // student pressed Stop
+    })
+    return new Response(stream, { headers })
+  } catch (e) {
+    if (req.signal.aborted) return new Response(null, { status: 499 })
+    console.warn('[ai] claude chat failed, using backup:', (e as Error).message?.slice(0, 200))
+    await noticeOutOfCredit(e)
+  }
 
   // Convert our format -> Gemini format (assistant -> model)
-  const contents: any[] = messages.map((m) => ({
+  const contents: any[] = turns.map((m) => ({
     role: m.role === 'assistant' ? 'model' : 'user',
     parts: [{ text: m.content }],
   }))
@@ -127,14 +151,7 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(GEMINI_URL, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        'x-goog-api-key': apiKey,
-      },
-      body: JSON.stringify(requestBody),
-    })
+    const upstream = await callGemini(apiKey, requestBody, { stream: true, signal: req.signal, hedgeMs: 3000 })
 
     if (!upstream.ok || !upstream.body) {
       const status = upstream.status
@@ -148,11 +165,12 @@ export async function POST(req: NextRequest) {
     // Transform Gemini's SSE stream into a plain-text delta stream the client appends live.
     const encoder = new TextEncoder()
     const decoder = new TextDecoder()
+    const reader = upstream.body.getReader()
     const stream = new ReadableStream<Uint8Array>({
       async start(controller) {
-        const reader = upstream.body!.getReader()
         let buffer = ''
         let sent = false
+        let finished = false   // Gemini can answer 503 half-way through; only finishReason means "complete"
         try {
           while (true) {
             const { done, value } = await reader.read()
@@ -167,31 +185,24 @@ export async function POST(req: NextRequest) {
               if (!payload || payload === '[DONE]') continue
               try {
                 const obj = JSON.parse(payload)
-                const text = obj?.candidates?.[0]?.content?.parts?.[0]?.text
+                const text = geminiText(obj)
+                if (obj?.candidates?.[0]?.finishReason === 'STOP') finished = true
                 if (text) { controller.enqueue(encoder.encode(text)); sent = true }
               } catch { /* a JSON chunk split across reads — the buffer keeps the remainder */ }
             }
           }
-          if (!sent) controller.enqueue(encoder.encode('Sorry, I could not generate a response. Please try rephrasing your question.'))
+          if (!sent && !req.signal.aborted) controller.enqueue(encoder.encode('Sorry, I could not generate a response. Please try rephrasing your question.'))
         } catch {
-          if (!sent) controller.enqueue(encoder.encode('The AI response was interrupted. Please try again.'))
+          if (!sent && !req.signal.aborted) controller.enqueue(encoder.encode('The AI response was interrupted. Please try again.'))
         } finally {
-          controller.close()
+          try {
+            if (sent && !finished) controller.enqueue(encoder.encode(CUT_MARK))
+            controller.close()
+          } catch { /* already cancelled by the client */ }
         }
       },
+      cancel() { reader.cancel().catch(() => {}) },   // student pressed Stop mid-answer
     })
-
-    // Ship the grounding sources in a header (base64 UTF-8) so they arrive with the
-    // response start, separate from the text token stream. The client renders them as
-    // "📄 from <document>" chips under the answer — visible proof it used real materials.
-    const headers: Record<string, string> = {
-      'Content-Type': 'text/plain; charset=utf-8',
-      'Cache-Control': 'no-cache',
-      'X-Grounded': groundedState,
-    }
-    if (sources.length) {
-      headers['X-Sources'] = Buffer.from(JSON.stringify(sources), 'utf8').toString('base64')
-    }
 
     return new Response(stream, { headers })
   } catch {

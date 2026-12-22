@@ -137,7 +137,7 @@ export function VanguardAI() {
 
       {/* The panel itself (portaled — its fixed overlay must anchor to the viewport, not the nav) */}
       {mounted && aiOpen && aiCourse && createPortal(
-        <AIPanel courseSlug={aiCourse} onClose={closeAI} />,
+        <AIPanel key={aiCourse} courseSlug={aiCourse} onClose={closeAI} />,
         document.body
       )}
     </>

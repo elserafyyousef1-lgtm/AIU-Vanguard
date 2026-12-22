@@ -1,11 +1,14 @@
 'use client'
 // src/components/ai/AIPanel.tsx
-import { useState, useRef, useEffect } from 'react'
-import { X, Send, Sparkles, Copy, Check, MessageSquare, Target, FileText, Image as ImageIcon, CalendarDays, GraduationCap } from 'lucide-react'
+import { useState, useRef, useEffect, useMemo } from 'react'
+import { X, Send, Sparkles, Copy, Check, MessageSquare, Target, FileText, Image as ImageIcon, CalendarDays, GraduationCap, Maximize2, Minimize2, BookOpen, Square, RotateCcw, ArrowDown } from 'lucide-react'
+import toast from 'react-hot-toast'
 import { createClient } from '@/lib/supabase/client'
+import { CUT_MARK } from '@/lib/ai/cut'
 import { QuizView } from './QuizView'
-import { ExamView } from './ExamView'
+import { ExamView, hasSavedExam } from './ExamView'
 import { StudyPlanView } from './StudyPlanView'
+import { STUDY_ACTIONS } from '@/lib/ai/studyActions'
 import { CSE221_AI_PROMPT } from '@/lib/data/cse221'
 import { MAT312_AI_PROMPT } from '@/lib/data/mat312'
 import { AIE121_AI_PROMPT } from '@/lib/data/aie121'
@@ -14,6 +17,9 @@ import { buildSystemPrompt } from '@/lib/data/aiPersona'
 import { COURSES } from '@/lib/data/courses'
 import type { AIMessage, AISource } from '@/types'
 import { RichText } from './RichText'
+import { PdfPane, isPdfUrl, pdfHref, type OpenPdf, type PdfDoc } from './PdfPane'
+import { useUIStore } from '@/lib/store'
+import { toPlainText, copyText } from '@/lib/ai/markdown'
 
 // Decode the base64 (UTF-8) X-Sources header the streaming route sends → citation list.
 function decodeSources(header: string | null): AISource[] | undefined {
@@ -34,17 +40,20 @@ interface Props {
   currentLecture?: string   // the lecture/sheet the student is viewing, so "explain this" has context
 }
 
-const MAX_HISTORY = 20
+const MAX_HISTORY = 20        // turns sent to the model (the student still sees the whole chat)
+const CUT_TEXT = 'الإجابة اتقطعت قبل ما تخلص. دوس Try again. / The answer was cut off before the end.'
+const MAX_INPUT = 4000        // same limit the server enforces
+const SIZE_KEY = 'vanguard-ai-size'
+type Mode = 'chat' | 'quiz' | 'exam' | 'plan'
 
 // Study-companion follow-ups shown under the latest answer — turns the tutor from a
 // chatbot into an active study partner. Bilingual prompts so the reply matches the student.
-const STUDY_ACTIONS: { label: string; prompt: string }[] = [
-  { label: '🔁 Simpler', prompt: 'اشرح اللي فات ده تاني بطريقة أبسط خطوة بخطوة. / Explain that again, more simply, step by step.' },
-  { label: '📝 Example', prompt: 'اديني مثال محلول بالكامل على النقطة دي بكل الخطوات. / Give me one fully worked example on this, showing every step.' },
-  { label: '🎯 Quiz me', prompt: 'اسألني سؤال واحد بأسلوب الامتحان على الموضوع ده، واستنى إجابتي قبل ما تكشف الحل. / Ask me ONE exam-style question on this topic and wait for my answer before revealing the solution.' },
-  { label: '⚠️ Exam trap', prompt: 'إيه أكتر غلطة أو فخ بيقع فيه الطلبة في الموضوع ده في الامتحان وإزاي أتجنبه؟ / What is the most common mistake or exam trap on this topic, and how do I avoid it?' },
-  { label: '📅 Study plan', prompt: 'اعملي خطة مذاكرة مرتّبة بالأولوية للمادة دي: ركّز على نقط ضعفي وأهم المواضيع للامتحان من مواد المادة، واقسمها لخطوات واضحة. / Build me a prioritized study plan for this course: focus on my weak areas and the most exam-relevant topics from the course materials, broken into clear steps.' },
-]
+
+// Images are megabytes of base64 and would blow the storage quota, so only their presence is saved.
+function saveChat(key: string, messages: AIMessage[]) {
+  if (!messages.length) return
+  sessionStorage.setItem(key, JSON.stringify(messages.map(({ image, ...m }) => (image ? { ...m, hadImage: true } : m))))
+}
 
 export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }: Props) {
   // Session storage key — unique per course, cleared when the site is fully closed
@@ -67,13 +76,78 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
   const [isStreaming, setIsStreaming] = useState(false)  // stays the lock for the WHOLE stream
   const [showChips, setShowChips] = useState(true)
   const [copiedIndex, setCopiedIndex] = useState<number | null>(null)
-  const [mode, setMode] = useState<'chat' | 'quiz' | 'exam' | 'plan'>('chat')  // tutor / MCQ drill / mock exam / study plan
-  const [usePro, setUsePro] = useState(false)            // false = free (Gemini), true = pro (Claude)
-  const [limitHit, setLimitHit] = useState(false)        // free limit reached → offer upgrade
-  const [lastQuestion, setLastQuestion] = useState('')   // resend this when upgrading
+  const [mode, setMode] = useState<Mode>(() => (hasSavedExam(courseSlug) ? 'exam' : 'chat'))  // tutor / MCQ drill / mock exam / study plan
   const [imgData, setImgData] = useState<{ mime: string; b64: string; url: string } | null>(null)  // attached image (Vision)
-  const bottomRef = useRef<HTMLDivElement>(null)
+  const listRef = useRef<HTMLDivElement>(null)
   const inputRef = useRef<HTMLTextAreaElement>(null)
+  const pinned = useRef(true)                            // is the student reading at the bottom?
+  const [away, setAway] = useState(false)                // …no → offer "jump to latest"
+  const abortRef = useRef<AbortController | null>(null)
+  const busy = isTyping || isStreaming
+
+  // Panel size (remembered on this device) + the PDF pane
+  const [large, setLarge] = useState(() => {
+    try { return typeof window !== 'undefined' && localStorage.getItem(SIZE_KEY) === 'large' } catch { return false }
+  })
+  const [phone, setPhone] = useState(false)
+  const [docs, setDocs] = useState<PdfDoc[]>([])
+  const [pdfOpen, setPdfOpen] = useState(false)
+  const [pdf, setPdf] = useState<OpenPdf | null>(null)
+  const [canEmbed, setCanEmbed] = useState(true)
+  const [dbTitle, setDbTitle] = useState('')
+
+  // Tabs stay mounted once opened: switching to Chat must not wipe a running exam, quiz or plan.
+  const [examClock, setExamClock] = useState('')   // time left, shown on the tab while the student is elsewhere
+  const [visited, setVisited] = useState<Mode[]>([mode])
+  useEffect(() => { setVisited(v => (v.includes(mode) ? v : [...v, mode])) }, [mode])
+
+  useEffect(() => {
+    const mq = window.matchMedia('(max-width: 767px)')
+    const apply = () => { setPhone(mq.matches); 
+      // iPhones and iPads show only the first page of an embedded PDF → open a new tab there.
+      const ios = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1)
+      setCanEmbed(!mq.matches && !ios && navigator.pdfViewerEnabled !== false)
+    }
+    apply()
+    mq.addEventListener('change', apply)
+    return () => mq.removeEventListener('change', apply)
+  }, [])
+
+  // The course's name and PDFs (RLS decides what this student may see).
+  useEffect(() => {
+    let alive = true
+    const supabase = createClient()
+    supabase.from('course_documents').select('title, file_url').eq('course', courseSlug).order('created_at').then(({ data }) => {
+      if (!alive || !data) return
+      const seen = new Set<string>()
+      setDocs((data as { title: string; file_url: string | null }[])
+        .filter(d => isPdfUrl(d.file_url) && !seen.has(d.file_url) && seen.add(d.file_url))
+        .map(d => ({ title: d.title, url: d.file_url as string })))
+    })
+    if (!COURSES[courseSlug]) {
+      supabase.from('courses').select('title').eq('code', courseSlug).maybeSingle().then(({ data }) => {
+        if (alive && data?.title) setDbTitle(data.title)
+      })
+    }
+    return () => { alive = false }
+  }, [courseSlug])
+
+  // Closing the panel stops an answer that is still being written, and keeps what was written so far.
+  const latest = useRef(messages)
+  latest.current = messages
+  useEffect(() => () => {
+    abortRef.current?.abort()
+    try { saveChat(storageKey, latest.current) } catch { /* storage full */ }
+  }, [storageKey])
+
+  const toggleSize = () => setLarge(v => {
+    try { localStorage.setItem(SIZE_KEY, v ? 'normal' : 'large') } catch { /* private mode */ }
+    return !v
+  })
+  const togglePdf = () => {
+    if (!pdfOpen && !pdf && docs.length === 1) setPdf({ ...docs[0], page: null })
+    setPdfOpen(v => !v)
+  }
 
   const courseKnowledge = courseSlug === 'CSE221' ? CSE221_AI_PROMPT
     : courseSlug === 'AIE121' ? AIE121_AI_PROMPT
@@ -82,175 +156,205 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
     : `This is a course at Alamein International University. Provide clean step-by-step help with worked examples.`
 
   const courseInfo = COURSES[courseSlug]
+  const courseTitle = courseInfo?.title || dbTitle || undefined
   // First-open example prompts — teach what the tutor can do (worked problems for the arch course).
   const emptyExamples = courseSlug === 'CSE311'
     ? ['حل جدول قسمة 14 ÷ 7 بطريقة الدكتور', 'مثّل 228 في IEEE-754 (single precision)', 'اشرح جدول الـ ALU F2:0 باختصار', 'اسألني سؤال امتحان على المادة']
     : ['اشرحلي أصعب موضوع في المادة دي', 'اعملي كويز قصير من مواد المادة', 'اديني مثال محلول خطوة بخطوة', 'إيه أهم النقط للامتحان؟']
-  const systemPrompt = buildSystemPrompt(courseKnowledge, {
-    courseCode: courseInfo?.code,
-    courseName: courseInfo?.title,
+  const systemPrompt = useMemo(() => buildSystemPrompt(courseKnowledge, {
+    courseCode: courseInfo?.code || courseSlug,
+    courseName: courseTitle,
     instructor: courseInfo?.instructor,
     currentLecture,
-  })
+  }), [courseKnowledge, courseInfo, courseSlug, courseTitle, currentLecture])
 
-  useEffect(() => {
-    bottomRef.current?.scrollIntoView({ behavior: 'smooth' })
-  }, [messages, isTyping])
+  // Follow the answer only while the student is at the bottom; if they scroll up to re-read, stay put.
+  const toBottom = () => { const el = listRef.current; if (el) el.scrollTop = el.scrollHeight }
+  const onScroll = () => {
+    const el = listRef.current
+    if (!el) return
+    pinned.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80
+    setAway(!pinned.current)
+  }
+  useEffect(() => { if (pinned.current) toBottom() }, [messages, isTyping, large, pdfOpen])
 
   // Persist the conversation for this session (cleared when the site is closed).
   // Strip attached image data URLs — they're large (megabytes of base64) and would blow the
   // sessionStorage quota, which would stop the WHOLE transcript from persisting.
   useEffect(() => {
-    if (typeof window === 'undefined') return
+    if (typeof window === 'undefined' || isStreaming) return   // once per answer, not once per word
     try {
-      if (messages.length > 0) {
-        const slim = messages.map(({ image, ...m }) => m)
-        sessionStorage.setItem(storageKey, JSON.stringify(slim))
-      }
+      saveChat(storageKey, messages)
     } catch {
       // storage full or unavailable — fail silently
     }
-  }, [messages, storageKey])
+  }, [messages, storageKey, isStreaming])
 
   // If there is already a conversation, don't show the starter chips
   useEffect(() => {
     if (messages.length > 0) setShowChips(false)
   }, [])
 
-  const sendMessage = async (text: string, forcePro?: boolean, reuseLast?: boolean) => {
-    const img = reuseLast ? null : imgData
-    if ((!text.trim() && !img) || isTyping || isStreaming) return
-    setShowChips(false)
-    setLimitHit(false)
+  // Ask the model for the next answer to `base` (a conversation that ends with a student turn).
+  // `old` = the answer being replaced: it comes back if the new one never arrives.
+  const answer = async (base: AIMessage[], old: AIMessage[] = []) => {
+    const last = base[base.length - 1]
+    if (busy || last?.role !== 'user') return
+    // Images aren't kept after the panel closes, so a photo question can't be asked again without it.
+    if (last.hadImage && !last.image) { toast.error('ارفع الصورة تاني. / Please attach the image again.'); return }
+    const img = last.image?.match(/^data:(image\/[^;]+);base64,([\s\S]+)$/)
+    const ctrl = new AbortController()
+    abortRef.current = ctrl
+    const live = () => abortRef.current === ctrl      // false after "New" or a newer request
+    const push = (m: Partial<AIMessage> & { content: string }) =>
+      setMessages(prev => [...prev, { role: 'assistant', timestamp: new Date().toISOString(), ...m }])
 
-    // An attached image always goes to the free Gemini (Vision) route — keep the pro flag in
-    // sync with the actual endpoint so error handling matches.
-    const pro = (forcePro ?? usePro) && !img
-    // reuseLast: resend the existing last user turn (used when upgrading to Pro after the
-    // free limit) — do NOT append a second, duplicate user bubble.
-    const userMsg: AIMessage = { role: 'user', content: text, timestamp: new Date().toISOString(), image: img?.url }
-    const newMsgs = (reuseLast ? [...messages] : [...messages, userMsg]).slice(-MAX_HISTORY)
-    setMessages(newMsgs)
-    setInput('')
-    setImgData(null)
-    // Snap the auto-grown textarea back to one row (clearing value doesn't fire onInput).
-    if (inputRef.current) inputRef.current.style.height = 'auto'
-    setLastQuestion(text)
+    pinned.current = true
+    setAway(false)
+    setShowChips(false)
+    setMessages(base)
     setIsTyping(true)
 
+    let acc = ''
+    let timer: ReturnType<typeof setTimeout> | null = null
+    let started = false
+    let cut = false
+    const paint = () => {
+      timer = null
+      if (!live()) return
+      setMessages(prev => {
+        const tail = prev[prev.length - 1]
+        return tail?.role === 'assistant' ? [...prev.slice(0, -1), { ...tail, content: acc }] : prev
+      })
+    }
+
     try {
-      // Talk to OUR secure server route — free (Gemini) or pro (Claude).
-      // The API keys stay hidden on the server.
-      const endpoint = pro ? '/api/ai-tutor-pro' : '/api/ai-tutor'
-      const res = await fetch(endpoint, {
+      // Talk to OUR secure server route (Claude, with Gemini as the backup). The keys stay on the server.
+      const res = await fetch('/api/ai-tutor', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
+        signal: ctrl.signal,
         body: JSON.stringify({
           system: systemPrompt,
-          messages: newMsgs.map(m => ({ role: m.role, content: m.content })),
+          messages: base.filter(m => !m.error).slice(-MAX_HISTORY).map(m => ({ role: m.role, content: m.content })),
           courseSlug,
-          image: img ? { mimeType: img.mime, data: img.b64 } : undefined,
+          image: img ? { mimeType: img[1], data: img[2] } : undefined,
         }),
       })
 
       // Errors come back as JSON (rate limit, config, etc.) BEFORE any stream starts.
       if (!res.ok) {
         const data = await res.json().catch(() => ({} as any))
-        if (!pro && res.status === 429) { setLimitHit(true); return }
-        if (pro && (res.status === 429 || data.error === 'limit_reached')) {
-          setUsePro(false)
-          setMessages(prev => [
-            ...prev,
-            {
-              role: 'assistant',
-              content: 'The advanced AI has reached its limit for now. I\'ve switched you back to the free tutor so you can keep going. The owner has been notified.',
-              timestamp: new Date().toISOString(),
-            },
-          ])
-          notifyOwnerProLimit()
-          return
-        }
-        setMessages(prev => [
-          ...prev,
-          { role: 'assistant', content: data.error || 'Something went wrong. Please try again.', timestamp: new Date().toISOString() },
-        ])
+        if (!live()) return
+        push({ error: true, content: data.error || 'Something went wrong. Please try again.' })
         return
       }
 
-      const ctype = res.headers.get('content-type') || ''
-      if (ctype.includes('application/json')) {
-        // Non-streaming route (e.g. the pro tutor) — one reply.
-        const data = await res.json()
-        setMessages(prev => [...prev, { role: 'assistant', content: data.reply, sources: data.sources, grounded: data.grounded, timestamp: new Date().toISOString() }])
-      } else if (res.body) {
-        // Streaming — the answer types in word-by-word as it arrives.
-        // Grounding sources + honesty signal ride in headers, ready before the first token.
+      if (res.body) {
+        // Streaming. Sources + honesty signal ride in headers, ready before the first word.
         const sources = decodeSources(res.headers.get('X-Sources'))
         const grounded = (res.headers.get('X-Grounded') || undefined) as AIMessage['grounded']
-        // Swap the typing dots for a live bubble, but keep isStreaming engaged as the lock
-        // for the ENTIRE stream — the send guard, button, and follow-up chips all respect it,
-        // so no second send can fire mid-stream and scramble `copy[copy.length-1]`.
-        setIsTyping(false)
-        setIsStreaming(true)
-        setMessages(prev => [...prev, { role: 'assistant', content: '', sources, grounded, timestamp: new Date().toISOString() }])
         const reader = res.body.getReader()
         const decoder = new TextDecoder()
-        let acc = ''
-        while (true) {
+        for (;;) {
           const { done, value } = await reader.read()
+          acc += done ? decoder.decode() : decoder.decode(value, { stream: true })   // final flush: never lose the last Arabic letter
+          if (acc.includes(CUT_MARK)) { cut = true; acc = acc.replace(CUT_MARK, '') }
+          if (!live()) return
+          if (acc && !started) {
+            started = true
+            setIsTyping(false)
+            setIsStreaming(true)
+            push({ content: acc, sources, grounded })
+          } else if (started && !timer) {
+            timer = setTimeout(paint, 60)     // ~16 updates a second reads as live typing without redoing the math on every word
+          }
           if (done) break
-          acc += decoder.decode(value, { stream: true })
-          setMessages(prev => {
-            const copy = [...prev]
-            copy[copy.length - 1] = { ...copy[copy.length - 1], content: acc }
-            return copy
-          })
         }
+        if (!started) push({ error: true, content: 'The AI sent an empty answer. Please try again.' })
+        else if (cut) push({ error: true, content: CUT_TEXT })
       }
     } catch {
-      setMessages(prev => [
-        ...prev,
-        { role: 'assistant', content: 'Connection error. Please try again.', timestamp: new Date().toISOString() },
-      ])
+      // Stop pressed → keep what was written. Anything else is a real connection problem.
+      if (live() && !ctrl.signal.aborted) push({ error: true, content: started ? CUT_TEXT : 'Connection error. Please try again.' })
     } finally {
-      setIsTyping(false)
-      setIsStreaming(false)
-    }
-  }
-
-  // Student tapped "switch to advanced AI" → turn on pro and resend the same question
-  const upgradeToPro = () => {
-    setLimitHit(false)
-    setUsePro(true)
-    if (lastQuestion) {
-      // reuseLast=true: the question is already the last user bubble — resend without duplicating it.
-      sendMessage(lastQuestion, true, true)
-    }
-  }
-
-  // Notify the owner that the paid AI limit was reached (best-effort)
-  const notifyOwnerProLimit = async () => {
-    try {
-      const supabase = createClient()
-      const { data: { user } } = await supabase.auth.getUser()
-      // find the owner
-      const { data: owner } = await supabase
-        .from('profiles').select('id').eq('role', 'owner').limit(1).single()
-      if (owner && user) {
-        await supabase.from('notifications').insert({
-          user_id: owner.id,
-          actor_id: user.id,
-          type: 'message',
+      if (timer) clearTimeout(timer)
+      if (live()) {
+        if (started) setMessages(prev => {
+          // The last text, wherever the bubble is now (an error notice may follow it).
+          let i = prev.length - 1
+          while (i >= 0 && (prev[i].role !== 'assistant' || prev[i].error)) i--
+          return i < 0 ? prev : prev.map((m, k) => (k === i ? { ...m, content: acc } : m))
         })
+        else if (old.length) setMessages(prev => [...base, ...old, ...prev.slice(base.length)])
+        abortRef.current = null
+        setIsTyping(false)
+        setIsStreaming(false)
       }
-    } catch { /* best effort */ }
+    }
   }
+
+  const sendMessage = (text: string) => {
+    const clean = text.trim().slice(0, MAX_INPUT)
+    if ((!clean && !imgData) || busy) return
+    const userMsg: AIMessage = { role: 'user', content: clean, timestamp: new Date().toISOString(), image: imgData?.url }
+    setInput('')
+    setImgData(null)
+    // Snap the auto-grown textarea back to one row (clearing value doesn't fire onInput).
+    if (inputRef.current) inputRef.current.style.height = 'auto'
+    answer([...messages, userMsg])
+  }
+
+  const stop = () => abortRef.current?.abort()
+
+  // Answer the last question again (weak answer, error, or stopped too early).
+  const regenerate = () => {
+    let i = messages.length - 1
+    while (i >= 0 && messages[i].role !== 'user') i--
+    if (i >= 0) answer(messages.slice(0, i + 1), messages.slice(i + 1).filter(m => !m.error))
+  }
+
+  const newChat = () => {
+    abortRef.current?.abort()
+    abortRef.current = null
+    setIsTyping(false)
+    setIsStreaming(false)
+    setMessages([])
+    setShowChips(true)
+    try { sessionStorage.removeItem(storageKey) } catch { /* ignore */ }
+  }
+
+  // A cited page opens beside the chat; on phones it opens in a new tab.
+  const openSource = (e: React.MouseEvent, s: AISource) => {
+    if (!canEmbed || !isPdfUrl(s.url)) return
+    e.preventDefault()
+    setPdf({ title: s.title, url: s.url, page: s.page })
+    setPdfOpen(true)
+  }
+
+  // Esc: stop the answer → close the PDF → close the panel (never while in a quiz, exam or plan).
+  const escRef = useRef<() => void>(() => {})
+  escRef.current = () => {
+    if (busy) stop()
+    else if (pdfOpen) setPdfOpen(false)
+    else if (mode === 'chat' && !input.trim() && !imgData) onClose()
+  }
+  useEffect(() => {
+    const h = (e: KeyboardEvent) => {
+      if (e.key !== 'Escape' || e.defaultPrevented || e.isComposing) return
+      if (useUIStore.getState().cmdOpen || useUIStore.getState().settingsOpen) return
+      escRef.current()
+    }
+    window.addEventListener('keydown', h)
+    return () => window.removeEventListener('keydown', h)
+  }, [])
 
   // Attach an image the tutor can "see" and solve (Vision). Read as a data URL and keep both
   // the full URL (for preview/display) and the raw base64 (for the API).
   const pickImage = (file: File | null) => {
     if (!file) { setImgData(null); return }
-    if (!file.type.startsWith('image/') || file.size > 5 * 1024 * 1024) return
+    if (!file.type.startsWith('image/')) { toast.error('الملف ده مش صورة. / Please choose an image.'); return }
+    if (file.size > 5 * 1024 * 1024) { toast.error('الصورة أكبر من 5 MB. / Image is over 5 MB.'); return }
     const reader = new FileReader()
     reader.onload = () => {
       const url = String(reader.result || '')
@@ -262,30 +366,53 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
   }
 
   const handleKey = (e: React.KeyboardEvent) => {
-    if (e.key === 'Enter' && !e.shiftKey) {
+    if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing) {
       e.preventDefault()
       sendMessage(input)
     }
   }
 
+  const split = pdfOpen && !phone
+  const roomy = large && !split && !phone          // wide reading column: larger text, centred
+  const gap = phone ? 8 : 20
+  const fontSize = roomy ? 15 : 13.5
+  const column: React.CSSProperties = roomy ? { width:'100%', maxWidth:800, marginInline:'auto' } : { width:'100%' }
+  const headBtn: React.CSSProperties = {
+    width:32, height:32, borderRadius:8, background:'var(--s3)', border:'none', color:'var(--t2)', cursor:'pointer',
+    display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0,
+  }
+  const small: React.CSSProperties = {
+    display:'flex', alignItems:'center', gap:4, background:'transparent', border:'none', cursor:'pointer',
+    color:'var(--t3)', fontSize:11.5, padding:'3px 5px', fontFamily:'var(--font)',
+  }
+  const pane = (m: Mode): React.CSSProperties => ({ ...column, flex:1, minHeight:0, display: mode === m ? 'flex' : 'none', flexDirection:'column' })
+  const lastMsg = messages[messages.length - 1]
+  const canSend = Boolean(input.trim() || imgData)
+
   return (
     <div style={{
       position:'fixed', inset:0, zIndex:500,
       display:'flex', alignItems:'flex-end', justifyContent:'flex-end',
-      padding:20, pointerEvents:'none',
+      padding:gap, pointerEvents:'none',
     }}>
-      <div style={{
-        width:'min(420px, calc(100vw - 40px))',
-        height:'min(600px, calc(100dvh - 100px))',
+      <div role="dialog" aria-label="Vanguard AI" style={{
+        width: `min(${split ? 1500 : large ? 960 : 460}px, calc(100vw - ${gap * 2}px))`,
+        height: split || large ? `calc(100dvh - ${gap * 2}px)` : 'min(680px, calc(100dvh - 100px))',
         background:'var(--s2)',
         border:'1px solid var(--accent-br)',
         borderRadius:20,
-        display:'flex', flexDirection:'column',
+        display:'flex',
         boxShadow:'0 20px 60px rgba(0,0,0,0.5)',
         animation:'scaleIn 0.2s var(--ease-spring) both',
         pointerEvents:'all',
         overflow:'hidden',
       }}>
+      {pdfOpen && (
+        <div style={{ flex:1, minWidth:0, display:'flex', borderInlineEnd: split ? '1px solid var(--br)' : 'none' }}>
+          <PdfPane docs={docs} current={pdf} canEmbed={canEmbed} onPick={setPdf} onClose={() => setPdfOpen(false)} />
+        </div>
+      )}
+      <div style={{ width: split ? 'clamp(360px, 40%, 600px)' : '100%', flexShrink:0, minWidth:0, display: pdfOpen && phone ? 'none' : 'flex', flexDirection:'column', position:'relative' }}>
         {/* Header */}
         <div style={{
           padding:'16px 20px',
@@ -303,48 +430,31 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
             }}>
               <Sparkles size={15} />
             </div>
-            <div>
+            <div style={{ minWidth:0, whiteSpace:'nowrap' }}>
               <div style={{ fontWeight:700, fontSize:14, color:'var(--t)', display:'flex', alignItems:'center', gap:7 }}>
-                Vanguard AI ✦
-                {usePro && (
-                  <span style={{
-                    fontSize:9.5, fontWeight:800, letterSpacing:'0.05em',
-                    padding:'2px 7px', borderRadius:6,
-                    background:'var(--accent)', color:'white',
-                  }}>PRO</span>
-                )}
+                {phone ? 'Vanguard AI' : 'Vanguard AI ✦'}
               </div>
               <div style={{ fontSize:11, color:'var(--t3)' }}>
-                {courseSlug} · Arabic & English
+                {courseSlug}{phone ? '' : ' · Arabic & English'}
               </div>
             </div>
           </div>
           <div style={{ display:'flex', gap:6 }}>
             {mode === 'chat' && messages.length > 0 && (
-              <button
-                onClick={() => {
-                  setMessages([])
-                  setShowChips(true)
-                  try { sessionStorage.removeItem(storageKey) } catch {}
-                }}
-                title="Start a new chat"
-                style={{
-                  height:30, padding:'0 10px', borderRadius:8,
-                  background:'var(--s3)', border:'none',
-                  color:'var(--t2)', cursor:'pointer', fontSize:12,
-                  display:'flex', alignItems:'center', justifyContent:'center',
-                }}
-              >New</button>
+              <button onClick={newChat} title="Start a new chat" style={{ ...headBtn, width:'auto', padding:'0 10px', fontSize:12, fontFamily:'var(--font)' }}>New</button>
             )}
-            <button
-              onClick={onClose}
-              style={{
-                width:30, height:30, borderRadius:8,
-                background:'var(--s3)', border:'none',
-                color:'var(--t2)', cursor:'pointer',
-                display:'flex', alignItems:'center', justifyContent:'center',
-              }}
-            ><X size={14} /></button>
+            {docs.length > 0 && (
+              <button onClick={togglePdf} aria-pressed={pdfOpen} title={pdfOpen ? 'اقفل الـ PDF / Close PDF' : 'افتح الـ PDF جنب الشات / Open the PDF beside the chat'}
+                style={{ ...headBtn, width:'auto', padding:'0 10px', gap:5, fontSize:12, fontFamily:'var(--font)', color: pdfOpen ? 'var(--accent)' : 'var(--t2)' }}>
+                <BookOpen size={14} /> PDF
+              </button>
+            )}
+            {!split && (
+              <button onClick={toggleSize} aria-pressed={large} aria-label={large ? 'Shrink' : 'Expand'} title={large ? 'صغّر / Shrink' : 'كبّر / Expand'} style={headBtn}>
+                {large ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              </button>
+            )}
+            <button onClick={onClose} aria-label="Close" title="Close" style={headBtn}><X size={14} /></button>
           </div>
         </div>
 
@@ -361,6 +471,7 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
             <button
               key={t.key}
               onClick={() => setMode(t.key)}
+              aria-pressed={mode === t.key}
               style={{
                 flex:1, padding:'7px', borderRadius:9, cursor:'pointer', fontFamily:'var(--font)',
                 fontSize:12, fontWeight:700,
@@ -370,26 +481,24 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                 border:'1px solid ' + (mode === t.key ? 'var(--br)' : 'transparent'),
                 transition:'all 0.12s',
               }}
-            >{t.icon} {t.label}</button>
+            >{t.icon} {t.key === 'exam' && examClock && mode !== 'exam' ? examClock : t.label}</button>
           ))}
         </div>
 
-        {mode === 'quiz' ? (
-          <QuizView courseSlug={courseSlug} courseName={courseInfo?.title} onExit={() => setMode('chat')} onStartExam={() => setMode('exam')} />
-        ) : mode === 'exam' ? (
-          <ExamView courseSlug={courseSlug} courseName={courseInfo?.title} onExit={() => setMode('chat')} />
-        ) : mode === 'plan' ? (
-          <StudyPlanView courseSlug={courseSlug} courseName={courseInfo?.title} onExit={() => setMode('chat')} />
-        ) : (
-        <>
+        {visited.includes('quiz') && <div style={pane('quiz')}><QuizView courseSlug={courseSlug} courseName={courseTitle} onExit={() => setMode('chat')} onStartExam={() => setMode('exam')} /></div>}
+        {visited.includes('exam') && <div style={pane('exam')}><ExamView active={mode === 'exam'} onClock={setExamClock} courseSlug={courseSlug} courseName={courseTitle} onExit={() => setMode('chat')} /></div>}
+        {visited.includes('plan') && <div style={pane('plan')}><StudyPlanView courseSlug={courseSlug} courseName={courseTitle} onExit={() => setMode('chat')} /></div>}
+
+        <div style={{ flex:1, minHeight:0, display: mode === 'chat' ? 'flex' : 'none', flexDirection:'column', position:'relative' }}>
         {/* Messages */}
-        <div style={{ flex:1, overflowY:'auto', padding:'16px 20px', display:'flex', flexDirection:'column', gap:12 }}>
+        <div ref={listRef} onScroll={onScroll} style={{ flex:1, minHeight:0, overflowY:'auto', padding: roomy ? '20px 28px' : '16px 18px' }}>
+        <div style={{ ...column, display:'flex', flexDirection:'column', gap: roomy ? 18 : 12 }}>
           {messages.length === 0 && (
             <div style={{ padding:'14px 2px', color:'var(--t3)' }}>
               <div style={{ textAlign:'center', marginBottom:14 }}>
                 <div style={{ fontSize:28, marginBottom:8 }}>✦</div>
-                <div style={{ fontSize:13.5, color:'var(--t2)', fontWeight:600, lineHeight:1.5 }}>اسألني أي حاجة في {courseInfo?.title || 'المادة'} — بالعربي أو الإنجليزي</div>
-                {courseInfo && <div style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, marginTop:6 }}><FileText size={11} /> بجاوب من مواد مادتك نفسها</div>}
+                <div dir="rtl" style={{ fontSize:13.5, color:'var(--t2)', fontWeight:600, lineHeight:1.5 }}>اسألني أي حاجة في {courseTitle || 'المادة'} — بالعربي أو الإنجليزي</div>
+                {docs.length > 0 && <div style={{ display:'inline-flex', alignItems:'center', gap:5, fontSize:11.5, marginTop:6 }}><FileText size={11} /> بجاوب من مواد مادتك نفسها</div>}
               </div>
               <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
                 {emptyExamples.map((ex, i) => (
@@ -407,29 +516,31 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
               gap:4,
             }}>
               <div style={{
-                maxWidth:'85%',
-                padding:'10px 14px', borderRadius:14,
+                maxWidth: msg.role === 'user' ? '85%' : roomy ? '100%' : '94%', minWidth:0,
+                width: roomy && msg.role === 'assistant' ? '100%' : undefined,
+                padding: roomy && msg.role === 'assistant' ? '14px 20px' : '10px 14px', borderRadius:14,
                 borderBottomRightRadius: msg.role === 'user' ? 4 : 14,
                 borderBottomLeftRadius: msg.role === 'assistant' ? 4 : 14,
                 background: msg.role === 'user'
                   ? 'linear-gradient(135deg, var(--accent), var(--accent-2))'
                   : 'var(--s3)',
-                border: msg.role === 'assistant' ? '1px solid var(--br)' : 'none',
+                border: msg.role === 'assistant' ? '1px solid ' + (msg.error ? 'rgba(217,164,65,0.45)' : 'var(--br)') : 'none',
                 color: msg.role === 'user' ? 'white' : 'var(--t)',
-                fontSize:13.5, lineHeight:1.6,
+                fontSize, lineHeight: roomy ? 1.75 : 1.65,
                 whiteSpace: msg.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak:'break-word',
               }}>
+                {msg.hadImage && !msg.image && <div style={{ fontSize:11.5, opacity:0.7, marginBottom: msg.content ? 4 : 0 }}>صورة مرفقة / image</div>}
                 {msg.image && (
                   <img src={msg.image} alt="attachment" style={{ maxWidth:'100%', maxHeight:200, borderRadius:10, display:'block', marginBottom: msg.content ? 8 : 0 }} />
                 )}
-                {msg.role === 'assistant' ? <RichText content={msg.content} /> : msg.content}
+                {msg.role === 'assistant' ? <RichText content={msg.content} /> : <span dir="auto" style={{ display:'block' }}>{msg.content}</span>}
               </div>
               {msg.role === 'assistant' && msg.sources && msg.sources.length > 0 && (
-                <div style={{ display:'flex', flexWrap:'wrap', gap:5, marginTop:1, maxWidth:'85%' }}>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:5, marginTop:1, maxWidth: roomy ? '100%' : '94%' }}>
                   {msg.sources.map((s, si) => {
                     // Deep-link straight to the source PDF at the exact page (#page=N) when we have
                     // its URL — tap "from Lecture4.pdf · p.7" and land on that slide inside the app.
-                    const href = s.url ? `${s.url}${s.page ? `#page=${s.page}` : ''}` : null
+                    const href = s.url && /^https:\/\//i.test(s.url) ? pdfHref({ url: s.url, page: s.page }) : null
                     const label = `${s.title}${s.page ? ` · p.${s.page}` : ''}`
                     const inner = (
                       <>
@@ -439,12 +550,12 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                     )
                     const chipStyle: React.CSSProperties = {
                       display:'inline-flex', alignItems:'center', gap:4,
-                      fontSize:10.5, color:'var(--t3)', textDecoration:'none',
+                      fontSize:11.5, color:'var(--t2)', textDecoration:'none',
                       background:'var(--s2)', border:'1px solid var(--br)',
-                      borderRadius:7, padding:'2px 7px', maxWidth:'100%',
+                      borderRadius:8, padding:'4px 9px', maxWidth:'100%',
                     }
                     return href ? (
-                      <a key={si} href={href} target="_blank" rel="noopener noreferrer"
+                      <a key={si} href={href} target="_blank" rel="noopener noreferrer" onClick={e => openSource(e, s)}
                          title={`Open ${s.title}${s.page ? ` at page ${s.page}` : ''}`} style={{ ...chipStyle, cursor:'pointer' }}>
                         {inner}
                       </a>
@@ -471,27 +582,32 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                   <span>معلومة عامة — مش من مواد المادة</span>
                 </div>
               )}
-              {msg.role === 'assistant' && (
-                <button
-                  onClick={() => {
-                    navigator.clipboard.writeText(msg.content)
-                    setCopiedIndex(i)
-                    setTimeout(() => setCopiedIndex(null), 1500)
-                  }}
-                  title="Copy"
-                  style={{
-                    display:'flex', alignItems:'center', gap:4,
-                    background:'transparent', border:'none', cursor:'pointer',
-                    color:'var(--t3)', fontSize:11, padding:'2px 4px',
-                  }}
-                >
-                  {copiedIndex === i
-                    ? (<><Check size={12} /> Copied</>)
-                    : (<><Copy size={12} /> Copy</>)}
-                </button>
+              {msg.role === 'assistant' && !(isStreaming && i === messages.length - 1) && (
+                <div style={{ display:'flex', gap:4 }}>
+                  {!msg.error && (
+                    <button
+                      onClick={async () => {
+                        if (!(await copyText(toPlainText(msg.content)))) { toast.error('Could not copy.'); return }
+                        setCopiedIndex(i)
+                        setTimeout(() => setCopiedIndex(null), 1500)
+                      }}
+                      title="Copy as clean text" style={small}
+                    >{copiedIndex === i ? (<><Check size={12} /> Copied</>) : (<><Copy size={12} /> Copy</>)}</button>
+                  )}
+                  {i === messages.length - 1 && !busy && (
+                    <button onClick={() => regenerate()} title="Answer this question again" style={small}>
+                      <RotateCcw size={12} /> {msg.error ? 'Try again' : 'Regenerate'}
+                    </button>
+                  )}
+                </div>
               )}
             </div>
           ))}
+
+          {/* Stopped before any answer arrived */}
+          {lastMsg?.role === 'user' && !busy && (
+            <button onClick={() => regenerate()} style={{ ...small, alignSelf:'flex-end' }}><RotateCcw size={12} /> جاوب تاني / Answer again</button>
+          )}
 
           {isTyping && (
             <div style={{ display:'flex', justifyContent:'flex-start' }}>
@@ -507,41 +623,20 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                     animation:`bounce 1s ${i*0.15}s infinite`,
                   }} />
                 ))}
+                <span dir="auto" role="status" style={{ fontSize:12, color:'var(--t3)', marginInlineStart:6 }}>
+                  {docs.length > 0 ? 'بدوّر في مواد المادة…' : 'بفكّر…'}
+                </span>
               </div>
-            </div>
-          )}
-
-          {/* Free limit reached → offer the advanced AI */}
-          {limitHit && (
-            <div style={{
-              padding:'14px 16px', borderRadius:14,
-              background:'var(--s3)', border:'1px solid var(--accent)',
-              display:'flex', flexDirection:'column', gap:10,
-            }}>
-              <div style={{ fontSize:13.5, color:'var(--t)', lineHeight:1.5 }}>
-                The free tutor has reached its limit for now. You can continue with Vanguard AI Pro — a more advanced tutor — right here, keeping the same conversation.
-              </div>
-              <button
-                onClick={upgradeToPro}
-                style={{
-                  alignSelf:'flex-start', padding:'8px 16px', borderRadius:10,
-                  background:'var(--accent)', color:'white', border:'none',
-                  fontSize:13, fontWeight:700, cursor:'pointer', fontFamily:'var(--font)',
-                  display:'flex', alignItems:'center', gap:7,
-                }}
-              >
-                <Sparkles size={14} /> Continue with Vanguard AI Pro
-              </button>
             </div>
           )}
 
           {/* Study-companion follow-ups under the latest answer */}
-          {messages.length > 0 && messages[messages.length - 1].role === 'assistant' && !isTyping && !isStreaming && !limitHit && (
+          {lastMsg?.role === 'assistant' && !lastMsg.error && !busy && (
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
               {STUDY_ACTIONS.map(a => (
                 <button
                   key={a.label}
-                  onClick={() => sendMessage(a.prompt)}
+                  onClick={() => (a.prompt ? sendMessage(a.prompt) : setMode('plan'))}
                   style={{
                     padding: '5px 11px', borderRadius: 20,
                     background: 'var(--s3)', border: '1px solid var(--br)',
@@ -552,8 +647,15 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
             </div>
           )}
 
-          <div ref={bottomRef} />
         </div>
+        </div>
+
+        {away && (
+          <button onClick={() => { pinned.current = true; setAway(false); toBottom() }} aria-label="Jump to latest" title="Jump to latest"
+            style={{ position:'absolute', left:'50%', bottom:96, transform:'translateX(-50%)', width:34, height:34, borderRadius:'50%', background:'var(--s3)', border:'1px solid var(--br2)', color:'var(--t)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 6px 18px rgba(0,0,0,0.35)' }}>
+            <ArrowDown size={15} />
+          </button>
+        )}
 
         {/* Quick chips */}
         {showChips && quickChips.length > 0 && (
@@ -578,6 +680,7 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
 
         {/* Input */}
         <div style={{ borderTop:'1px solid var(--br)', flexShrink:0 }}>
+        <div style={column}>
           {imgData && (
             <div style={{ padding:'10px 16px 0' }}>
               <div style={{ position:'relative', display:'inline-block' }}>
@@ -603,36 +706,45 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
               value={input}
               onChange={e => setInput(e.target.value)}
               onKeyDown={handleKey}
-              onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 100) + 'px' }}
-              placeholder="اسأل سؤال... / Ask a question..."
+              onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, roomy ? 200 : 120) + 'px' }}
+              onPaste={e => {
+                // Paste a screenshot of a problem straight into the question.
+                const f = Array.from(e.clipboardData.files).find(x => x.type.startsWith('image/'))
+                if (f) { e.preventDefault(); pickImage(f) }
+              }}
+              maxLength={MAX_INPUT}
+              dir="auto"
+              aria-label="Ask a question"
+              placeholder={phone ? 'اسأل… / Ask…' : 'اسأل سؤال... / Ask a question...'}
               rows={1}
               style={{
                 flex:1, padding:'10px 14px', borderRadius:12,
                 background:'var(--s3)', border:'1px solid var(--br)',
-                color:'var(--t)', fontSize:13, fontFamily:'var(--font)',
+                color:'var(--t)', fontSize: phone ? 16 : roomy ? 14.5 : 13.5, fontFamily:'var(--font)',
                 resize:'none', outline:'none',
-                maxHeight:100, overflowY:'auto',
+                maxHeight: roomy ? 200 : 120, overflowY:'auto',
                 lineHeight:1.5,
               }}
             />
             <button
-              onClick={() => sendMessage(input)}
-              disabled={(!input.trim() && !imgData) || isTyping || isStreaming}
+              onClick={() => (busy ? stop() : sendMessage(input))}
+              disabled={!busy && !canSend}
+              aria-label={busy ? 'Stop' : 'Send'}
+              title={busy ? 'وقّف الرد / Stop' : 'Send'}
               style={{
                 width:40, height:40, borderRadius:11, flexShrink:0,
-                background: (input.trim() || imgData) && !isTyping && !isStreaming
-                  ? 'linear-gradient(135deg, var(--accent), var(--accent-2))'
-                  : 'var(--s3)',
-                border:'none', cursor: (input.trim() || imgData) && !isTyping && !isStreaming ? 'pointer' : 'not-allowed',
-                color: (input.trim() || imgData) && !isTyping && !isStreaming ? 'white' : 'var(--t3)',
+                background: busy ? 'var(--s4)' : canSend ? 'linear-gradient(135deg, var(--accent), var(--accent-2))' : 'var(--s3)',
+                border:'none', cursor: busy || canSend ? 'pointer' : 'not-allowed',
+                color: busy ? 'var(--t)' : canSend ? 'white' : 'var(--t3)',
                 display:'flex', alignItems:'center', justifyContent:'center',
                 transition:'all 0.15s',
               }}
-            ><Send size={15} /></button>
+            >{busy ? <Square size={13} fill="currentColor" /> : <Send size={15} />}</button>
           </div>
         </div>
-        </>
-        )}
+        </div>
+        </div>
+      </div>
       </div>
 
       <style>{`

@@ -8,7 +8,9 @@
 // ═══════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server'
-import { retrieveCourseContext } from '@/lib/ai/retrieval'
+import { retrieveCourseContext, sampleCourse, asMaterial } from '@/lib/ai/retrieval'
+import { cleanMcq } from '@/lib/ai/mcq'
+import { askJson } from '@/lib/ai/claude'
 import { createClient } from '@/lib/supabase/server'
 
 export const runtime = 'nodejs'
@@ -16,10 +18,6 @@ export const maxDuration = 30
 
 const RATE_LIMIT = 40
 const RATE_WINDOW_SECONDS = 60
-
-const GEMINI_MODEL = 'gemini-2.5-flash'
-// Non-streaming: we want ONE well-formed JSON object, not a token stream.
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 
@@ -74,16 +72,27 @@ export async function POST(req: NextRequest) {
     ? body.asked.slice(-15).filter(s => typeof s === 'string' && s.length <= 300)
     : []
 
-  // RAG: pull the most relevant course material for the requested topic (or a broad sweep).
-  const ragQuery = topic?.trim() || 'key concepts, definitions, formulas, and the most important exam topics'
-  const [{ context: ragContext }, weakData] = await Promise.all([
-    retrieveCourseContext(courseSlug, ragQuery),
-    // Bias broad quizzes toward what the student keeps getting wrong (mastery profile).
-    topic?.trim() ? Promise.resolve({ data: null }) : supabase.rpc('ai_weak_topics', { p_course: courseSlug, p_limit: 5 }),
-  ])
-  const weakTopics = Array.isArray((weakData as any)?.data)
-    ? ((weakData as any).data as Array<{ topic: string }>).map(w => w.topic).filter(Boolean).map(t => t.slice(0, 120)).slice(0, 6)
+  // Bias broad quizzes toward what the student keeps getting wrong (mastery profile).
+  const drill = topic?.trim() || ''
+  const { data: weakData } = drill
+    ? { data: null }
+    : await supabase.rpc('ai_weak_topics', { p_course: courseSlug, p_limit: 5 })
+  const weakTopics = Array.isArray(weakData)
+    ? (weakData as Array<{ topic: string }>).map(w => w.topic).filter(Boolean).map(t => t.slice(0, 120)).slice(0, 6)
     : []
+
+  // Which part of the course should this question come from?
+  //  • a chosen topic → the passages about it
+  //  • broad quiz → about half the questions drill a weak topic; the rest come from a random place in
+  //    the course, so a session covers all of it instead of the same few passages every time.
+  const weakPick = !drill && weakTopics.length && Math.random() < 0.5
+    ? weakTopics[Math.floor(Math.random() * weakTopics.length)] : ''
+  let target = drill || weakPick
+  let ragContext = target ? (await retrieveCourseContext(courseSlug, target)).context : ''
+  // Nothing found: a chosen topic is still respected (general knowledge, and labelled so); a weak
+  // topic we picked ourselves is dropped for a normal question from the course.
+  if (!ragContext && !drill) target = ''
+  if (!target) ragContext = asMaterial(await sampleCourse(courseSlug, { passages: 2, run: 3 }))
 
   const grounding = ragContext
     ? `Base the question STRICTLY on these course materials. The correct answer must be supported by them.\n\n--- COURSE MATERIALS ---\n${ragContext}`
@@ -96,15 +105,15 @@ export async function POST(req: NextRequest) {
   const systemInstruction = [
     `You are an exam-setter for "${courseName || courseSlug || 'this university course'}" at Alamein International University.`,
     `Write ONE ${difficulty} multiple-choice question that tests real understanding (not trivia).`,
-    topic?.trim()
-      ? `Focus on this topic: "${topic.trim()}".`
-      : weakTopics.length
-        ? `Prefer testing a topic the student is weak on (or closely related): ${weakTopics.join(', ')}. Otherwise pick an important topic from the materials.`
-        : `Pick an important topic from the materials.`,
+    target
+      ? `Focus on this topic: "${target}".`
+      : `Pick one important idea from the materials below. Skip cover pages, tables of contents and study tips.`,
     `Rules:`,
     `- Exactly 4 options. Exactly one is correct. The 3 distractors must be plausible common mistakes.`,
     `- "correctIndex" is the 0-based index of the correct option.`,
     `- "explanation" explains why the correct answer is right AND why the tempting wrong ones are wrong. 2-4 sentences.`,
+    `- Never refer to an option by its letter or position (the options get shuffled); quote its text instead.`,
+    `- Work the answer out first, then write the options, and make sure correctIndex points at that answer.`,
     `- "topic" is a short 2-4 word label of what this question tests (used to track weak areas).`,
     `- Write in clear Egyptian Arabic if the concept is abstract, or English — but keep ALL technical terms, code, symbols, and formulas in English. Use LaTeX ($...$) for math.`,
     `- Never mention "the materials" or "the document" in the question or options.`,
@@ -119,7 +128,8 @@ export async function POST(req: NextRequest) {
       temperature: 0.9,
       // Headroom so the JSON (question + 4 options + explanation) is never truncated,
       // even with a little model "thinking" counting toward the output budget.
-      maxOutputTokens: 2048,
+      maxOutputTokens: 4096,
+      thinkingConfig: { thinkingBudget: 1024 },   // enough to check the answer; capped so it can't eat the JSON
       responseMimeType: 'application/json',
       // Gemini's REST API expects UPPER-CASE OpenAPI type names.
       responseSchema: {
@@ -137,21 +147,15 @@ export async function POST(req: NextRequest) {
   }
 
   try {
-    const upstream = await fetch(GEMINI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(requestBody),
-    })
+    const { raw, status } = await askJson(apiKey, requestBody, { timeoutMs: 27_000, effort: 'low' })
 
-    if (!upstream.ok) {
-      const msg = upstream.status === 429
+    if (status !== 200) {
+      const msg = status === 429
         ? 'The quiz generator is busy right now. Please try again in a moment.'
         : 'Could not generate a question right now. Please try again.'
       return NextResponse.json({ error: msg }, { status: 502 })
     }
 
-    const data = await upstream.json()
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text
     if (!raw) {
       return NextResponse.json({ error: 'Empty response. Please try again.' }, { status: 502 })
     }
@@ -162,14 +166,8 @@ export async function POST(req: NextRequest) {
     }
 
     // Validate the shape before trusting it on the client.
-    const options: unknown = q?.options
-    if (
-      typeof q?.question !== 'string' ||
-      !Array.isArray(options) || options.length !== 4 ||
-      options.some((o) => typeof o !== 'string') ||
-      typeof q?.correctIndex !== 'number' || q.correctIndex < 0 || q.correctIndex > 3 ||
-      typeof q?.explanation !== 'string'
-    ) {
+    const clean = cleanMcq(q, target || 'General')
+    if (!clean) {
       return NextResponse.json({ error: 'Could not build a valid question. Please try again.' }, { status: 502 })
     }
 
@@ -177,14 +175,7 @@ export async function POST(req: NextRequest) {
     // tool — scoring is client-side and never graded/persisted, so a student inspecting the
     // response only cheats themselves. If the quiz ever becomes graded, split into a question
     // endpoint + a separate answer-submission endpoint that keeps correctIndex server-side.
-    return NextResponse.json({
-      question: q.question,
-      options: options as string[],
-      correctIndex: Math.round(q.correctIndex),
-      explanation: q.explanation,
-      topic: typeof q.topic === 'string' && q.topic.trim() ? q.topic.trim() : (topic?.trim() || 'General'),
-      grounded: Boolean(ragContext),
-    })
+    return NextResponse.json({ ...clean, grounded: Boolean(ragContext) })
   } catch {
     return NextResponse.json({ error: 'Connection error. Please try again.' }, { status: 500 })
   }

@@ -39,7 +39,7 @@ A premium, bilingual (Arabic / English) study platform for AIU CS students. It o
   - **CSE301 — Machine Learning** and **CSE311 — Computer Architecture:** registered but `lectureCount: 0` → render a "Content is being prepared" placeholder.
 - **AI Tutor ("Vanguard AI")** — two-tier, server-proxied (keys never exposed to the browser):
   - **Free tier:** Google **Gemini** (`gemini-flash-latest`) via `POST /api/ai-tutor`.
-  - **Pro tier:** Anthropic **Claude** (`claude-sonnet-4-6`) via `POST /api/ai-tutor-pro`.
+  - **Main AI (since Dec 2026):** Anthropic **Claude** (`claude-sonnet-5-6`, `src/lib/ai/claude.ts`) for chat, quiz, exam and plan. Gemini is the free backup (no credit, outage, or a student over 60 paid requests a day). No credit → the owner gets a bell + email notice once a day (`creditNotice.ts`). The separate Pro tier and `/api/ai-tutor-pro` were removed.
   - When the free tier hits its limit (429), the UI offers an in-place upgrade to Pro (resends the last question). When Pro hits its limit, it falls back to free and notifies the owner via a `notifications` row.
   - Per-session chat history persisted in `sessionStorage` (max 20 messages kept).
 - **Community** (`/community`, `/community/[course]`): posts feed with images/files, likes, comments, comment likes — Supabase Realtime.

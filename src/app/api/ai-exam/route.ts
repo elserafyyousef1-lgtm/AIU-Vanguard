@@ -7,7 +7,9 @@
 // ═══════════════════════════════════════════════════════════
 
 import { NextRequest, NextResponse } from 'next/server'
-import { retrieveCourseContext } from '@/lib/ai/retrieval'
+import { retrieveCourseContext, sampleCourse, asMaterial } from '@/lib/ai/retrieval'
+import { cleanMcq, type Mcq } from '@/lib/ai/mcq'
+import { askJson } from '@/lib/ai/claude'
 import { createClient } from '@/lib/supabase/server'
 import { buildDivisionTable, buildTruthTable, buildIeee754, buildSlt, buildDerive } from '@/lib/ai/worked'
 
@@ -17,8 +19,7 @@ export const maxDuration = 60
 const RATE_LIMIT = 8
 const RATE_WINDOW_SECONDS = 60
 
-const GEMINI_MODEL = 'gemini-2.5-flash'
-const GEMINI_URL = `https://generativelanguage.googleapis.com/v1beta/models/${GEMINI_MODEL}:generateContent`
+const MCQ_PER_CALL = 7   // more per call gets slow; fewer burns the free-tier request quota
 
 type Difficulty = 'easy' | 'medium' | 'hard'
 
@@ -91,13 +92,9 @@ export async function POST(req: NextRequest) {
   const count = Math.min(20, Math.max(5, Math.round(Number(body.count) || 10)))
   const difficulty: Difficulty = body.difficulty === 'easy' || body.difficulty === 'hard' ? body.difficulty : 'medium'
 
-  // Broad RAG sweep + weak-topic bias, run together.
-  const [{ context: ragContext }, weakData] = await Promise.all([
-    retrieveCourseContext(courseSlug, 'full exam: key concepts, definitions, formulas, problem-solving across the whole course'),
-    supabase.rpc('ai_weak_topics', { p_course: courseSlug, p_limit: 6 }),
-  ])
-  const weakTopics = Array.isArray((weakData as any)?.data)
-    ? ((weakData as any).data as Array<{ topic: string }>).map(w => w.topic).filter(Boolean).map(t => t.slice(0, 120)).slice(0, 6)
+  const { data: weakData } = await supabase.rpc('ai_weak_topics', { p_course: courseSlug, p_limit: 6 })
+  const weakTopics = Array.isArray(weakData)
+    ? (weakData as Array<{ topic: string }>).map(w => w.topic).filter(Boolean).map(t => t.slice(0, 120)).slice(0, 6)
     : []
 
   // Reserve a few slots for the professor's worked problems (deterministic keys);
@@ -105,31 +102,50 @@ export async function POST(req: NextRequest) {
   const nWorked = WORKED_COURSES.has(String(courseSlug)) ? Math.min(3, Math.max(1, Math.floor(count / 5))) : 0
   const nMcq = count - nWorked
 
-  const grounding = ragContext
-    ? `Base the exam STRICTLY on these course materials; every correct answer must be supported by them.\n\n--- COURSE MATERIALS ---\n${ragContext}`
-    : `No uploaded materials were found, so use standard, correct knowledge for this course. Keep it accurate.`
+  // Read passages from ALL of the course (spread over every document, different each time), plus
+  // the passages about the student's weak topics.
+  const [passages, weakMaterial] = await Promise.all([
+    sampleCourse(courseSlug, { passages: Math.max(12, Math.ceil(nMcq * 1.5)), run: 2 }),
+    weakTopics.length ? retrieveCourseContext(courseSlug, weakTopics.slice(0, 3).join(', ')) : Promise.resolve(null),
+  ])
+  const grounded = passages.length > 0
 
-  const systemInstruction = [
-    `You are the exam-setter writing a realistic MOCK FINAL for "${courseName || courseSlug || 'this university course'}" at Alamein International University.`,
-    `Produce EXACTLY ${nMcq} ${difficulty} multiple-choice questions that together simulate a real final: a spread of topics, a realistic difficulty curve, and genuine understanding (not trivia).`,
-    weakTopics.length ? `Give extra weight to topics the student is weak on: ${weakTopics.join(', ')}.` : ``,
-    `Rules for EVERY question:`,
-    `- Exactly 4 options; exactly one correct. The 3 distractors must be plausible common mistakes.`,
-    `- "correctIndex" is the 0-based index of the correct option.`,
-    `- "explanation" says why the correct answer is right and why the tempting wrong ones are wrong (2-4 sentences).`,
-    `- "topic" is a short 2-4 word label (used to score the student by topic).`,
-    `- Every question must test a DIFFERENT concept — no two near-duplicates.`,
-    `- Write in clear Egyptian Arabic or English, but keep ALL technical terms, code, symbols, and formulas in English. Use LaTeX ($...$) for math.`,
-    `- Never mention "the materials" or "the document".`,
-    grounding,
-  ].filter(Boolean).join('\n')
+  // Split a big exam into parallel parts. Each part owns its own stretch of the course, so it is
+  // faster and two parts can't ask about the same page.
+  const parts = Math.max(1, Math.ceil(nMcq / MCQ_PER_CALL))
+  const jobs = Array.from({ length: parts }, (_, i) => {
+    const n = Math.floor(nMcq / parts) + (i < nMcq % parts ? 1 : 0)
+    const slice = passages.slice(Math.floor((i * passages.length) / parts), Math.floor(((i + 1) * passages.length) / parts))
+    const material = asMaterial(slice.length ? slice : passages) + (i === 0 && weakMaterial?.context ? `\n\n--- PASSAGES ON THE STUDENT'S WEAK TOPICS ---\n${weakMaterial.context}` : '')
+    return { n, material, weak: i === 0 ? weakTopics : [] }
+  })
 
-  const requestBody = {
-    contents: [{ role: 'user', parts: [{ text: `Generate the ${nMcq}-question mock exam now.` }] }],
-    systemInstruction: { parts: [{ text: systemInstruction }] },
+  const bodyFor = ({ n, material, weak }: (typeof jobs)[number]) => ({
+    contents: [{ role: 'user', parts: [{ text: `Generate the ${n} mock exam questions now.` }] }],
+    systemInstruction: { parts: [{ text: [
+      `You are the exam-setter writing a realistic MOCK FINAL for "${courseName || courseSlug || 'this university course'}" at Alamein International University.`,
+      `Produce EXACTLY ${n} ${difficulty} multiple-choice questions: a spread of topics, a realistic difficulty curve, and genuine understanding (not trivia).`,
+      weak.length ? `About a third of the questions should target topics the student is weak on: ${weak.join(', ')}.` : ``,
+      `Rules for EVERY question:`,
+      `- Exactly 4 options; exactly one correct. The 3 distractors must be plausible common mistakes.`,
+      `- "correctIndex" is the 0-based index of the correct option. Work the answer out first, then make sure correctIndex points at it.`,
+      `- "explanation" says why the correct answer is right and why the tempting wrong ones are wrong (2-4 sentences).`,
+      `- Never refer to an option by its letter or position (the options get shuffled); quote its text instead.`,
+      `- "topic" is a short 2-4 word label (used to score the student by topic).`,
+      `- Every question must test a DIFFERENT concept — no two near-duplicates.`,
+      `- Skip cover pages, tables of contents and study tips; ask about the subject itself.`,
+      `- Write in clear Egyptian Arabic or English, but keep ALL technical terms, code, symbols, and formulas in English. Use LaTeX ($...$) for math.`,
+      `- Never mention "the materials" or "the document". Each question must be answerable on its own, without seeing any figure or passage.`,
+      material
+        ? `Base the exam STRICTLY on these course materials; every correct answer must be supported by them.\n\n--- COURSE MATERIALS ---\n${material}`
+        : `No uploaded materials were found, so use standard, correct knowledge for this course. Keep it accurate.`,
+    ].filter(Boolean).join('\n') }] },
     generationConfig: {
-      temperature: 0.85,
-      maxOutputTokens: Math.min(8000, 1200 + nMcq * 450),
+      temperature: 0.7,
+      // Thinking is capped (it checks the answers) and budgeted ON TOP of the questions, so it can
+      // no longer eat the JSON and leave a cut-off, unparseable exam.
+      maxOutputTokens: 3000 + n * 700,
+      thinkingConfig: { thinkingBudget: 2048 },
       responseMimeType: 'application/json',
       responseSchema: {
         type: 'OBJECT',
@@ -152,47 +168,30 @@ export async function POST(req: NextRequest) {
         required: ['questions'],
       },
     },
+  })
+
+  // One part → its valid questions. A failed part returns [] so the others can still make an exam.
+  let busy = false
+  const runPart = async (job: (typeof jobs)[number]): Promise<Mcq[]> => {
+    try {
+      const { raw, status } = await askJson(apiKey, bodyFor(job), { timeoutMs: 54_000, effort: 'medium' })
+      if (status !== 200) { if (status === 429) busy = true; return [] }
+      const parsed = JSON.parse(raw)
+      return (Array.isArray(parsed?.questions) ? parsed.questions : [])
+        .map((q: any) => cleanMcq(q)).filter((q: Mcq | null): q is Mcq => q !== null).slice(0, job.n)
+    } catch { return [] }
   }
 
   try {
-    const upstream = await fetch(GEMINI_URL, {
-      method: 'POST',
-      headers: { 'Content-Type': 'application/json', 'x-goog-api-key': apiKey },
-      body: JSON.stringify(requestBody),
-    })
-    if (!upstream.ok) {
-      const msg = upstream.status === 429
-        ? 'The exam generator is busy right now. Please try again in a moment.'
-        : 'Could not generate the exam right now. Please try again.'
-      return NextResponse.json({ error: msg }, { status: 502 })
-    }
-
-    const data = await upstream.json()
-    const raw = data?.candidates?.[0]?.content?.parts?.[0]?.text
-    if (!raw) return NextResponse.json({ error: 'Empty response. Please try again.' }, { status: 502 })
-
-    let parsed: any
-    try { parsed = JSON.parse(raw) } catch {
-      return NextResponse.json({ error: 'Malformed exam. Please try again.' }, { status: 502 })
-    }
-
-    // Keep only well-formed questions.
-    const valid = (Array.isArray(parsed?.questions) ? parsed.questions : []).filter((q: any) =>
-      q && typeof q.question === 'string' &&
-      Array.isArray(q.options) && q.options.length === 4 && q.options.every((o: any) => typeof o === 'string') &&
-      typeof q.correctIndex === 'number' && q.correctIndex >= 0 && q.correctIndex <= 3 &&
-      typeof q.explanation === 'string'
-    ).map((q: any) => ({
-      type: 'mcq' as const,
-      question: q.question,
-      options: q.options as string[],
-      correctIndex: Math.round(q.correctIndex),
-      explanation: q.explanation,
-      topic: typeof q.topic === 'string' && q.topic.trim() ? q.topic.trim() : 'General',
-    }))
+    const seen = new Set<string>()
+    const valid = (await Promise.all(jobs.map(runPart))).flat()
+      .filter(q => { const k = q.question.trim().toLowerCase(); return !seen.has(k) && Boolean(seen.add(k)) })
+      .map(q => ({ type: 'mcq' as const, ...q }))
 
     if (valid.length < Math.ceil(nMcq / 2)) {
-      return NextResponse.json({ error: 'Could not build a valid exam. Please try again.' }, { status: 502 })
+      return NextResponse.json({ error: busy
+        ? 'The exam generator is busy right now. Please try again in a moment.'
+        : 'Could not build a valid exam. Please try again.' }, { status: 502 })
     }
 
     // Mix in the professor's worked problems (deterministic, correct answer keys) at a
@@ -204,7 +203,7 @@ export async function POST(req: NextRequest) {
       worked.forEach((w, i) => questions.splice(Math.min(questions.length, (i + 1) * step + i), 0, w))
     }
 
-    return NextResponse.json({ questions, grounded: Boolean(ragContext) })
+    return NextResponse.json({ questions, grounded })
   } catch {
     return NextResponse.json({ error: 'Connection error. Please try again.' }, { status: 500 })
   }

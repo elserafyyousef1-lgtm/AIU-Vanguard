@@ -6,7 +6,7 @@
 // explanation, a running score, and weak-topic tracking at the end.
 // This is the feature ChatGPT can't match — it quizzes you on YOUR slides.
 // ───────────────────────────────────────────────────────────
-import { useState, useEffect } from 'react'
+import { useState, useEffect, useRef } from 'react'
 import { Target, Check, X, RotateCcw, ArrowRight, Loader2, ArrowLeft, History, GraduationCap } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { RichText } from './RichText'
@@ -32,6 +32,8 @@ interface Question {
   _difficulty?: Difficulty   // the level this question was actually generated at
 }
 
+type Loaded = { question?: Question; error?: string }
+
 const ORDER: Difficulty[] = ['easy', 'medium', 'hard']
 
 const DIFFS: { key: Difficulty; label: string }[] = [
@@ -54,6 +56,10 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
   const [liveDifficulty, setLiveDifficulty] = useState<Difficulty>('medium')  // adapts to performance
   const [recent, setRecent] = useState<boolean[]>([])                // last few correct/wrong, for adapting
   const [error, setError] = useState('')
+  const [wrong, setWrong] = useState<{ q: Question; chosen: number }[]>([])   // this session's mistakes, reviewed at the end
+  // The next question is prepared while the student reads the explanation, so "Next" is quick.
+  const nextUp = useRef<{ q: Promise<Loaded> } | null>(null)
+  const session = useRef(0)                                                  // ignores answers from a quiz that was restarted
   const supabase = createClient()
 
   // Load the student's persistent weak topics for this course (mastery profile).
@@ -70,43 +76,55 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
     supabase.from('ai_quiz_attempts').insert({ course: courseSlug, topic, difficulty: diff, correct, source: 'quiz' }).then(() => {})
   }
 
-  // topicArg === undefined → keep the current focusTopic; pass null to force a broad quiz,
-  // or a string to drill that topic. diffArg overrides the level for the initial call (state is async).
-  const fetchQuestion = async (nextAsked: string[], topicArg?: string | null, diffArg?: Difficulty) => {
-    const useTopic = topicArg !== undefined ? topicArg : focusTopic
-    const useDiff = diffArg || liveDifficulty
-    setPhase('loading')
-    setSelected(null)
-    setError('')
+  const load = async (nextAsked: string[], topic: string | null, diff: Difficulty): Promise<Loaded> => {
     try {
       const res = await fetch('/api/ai-quiz', {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ courseSlug, courseName, difficulty: useDiff, asked: nextAsked, topic: useTopic || undefined }),
+        body: JSON.stringify({ courseSlug, courseName, difficulty: diff, asked: nextAsked, topic: topic || undefined }),
       })
       const data = await res.json()
-      if (!res.ok) {
-        setError(data.error || 'Could not generate a question. Please try again.')
-        setPhase('error')
-        return
-      }
-      setCurrent({ ...(data as Question), _difficulty: useDiff })
-      setAsked([...nextAsked, data.question].slice(-15))
-      setPhase('question')
+      if (!res.ok) return { error: data.error || 'Could not generate a question. Please try again.' }
+      return { question: { ...(data as Question), _difficulty: diff } }
     } catch {
-      setError('Connection error. Please try again.')
-      setPhase('error')
+      return { error: 'Connection error. Please try again.' }
     }
   }
 
+  // topicArg === undefined → keep the current focusTopic; pass null to force a broad quiz,
+  // or a string to drill that topic. diffArg overrides the level for the initial call (state is async).
+  const fetchQuestion = async (nextAsked: string[], topicArg?: string | null, diffArg?: Difficulty) => {
+    const mine = session.current
+    const ready = nextUp.current
+    nextUp.current = null
+    setPhase('loading')
+    setSelected(null)
+    setError('')
+    const topic = topicArg !== undefined ? topicArg : focusTopic
+    const diff = diffArg || liveDifficulty
+    let r = ready ? await ready.q : await load(nextAsked, topic, diff)
+    if (ready && !r.question && mine === session.current) r = await load(nextAsked, topic, diff)   // the early attempt failed → ask again now
+    if (mine !== session.current) return
+    if (!r.question) { setError(r.error || 'Could not generate a question. Please try again.'); setPhase('error'); return }
+    setCurrent(r.question)
+    setAsked([...nextAsked, r.question.question].slice(-15))
+    setPhase('question')
+  }
+
+  const reset = () => {
+    session.current++
+    nextUp.current = null
+    setScore(0); setTotal(0); setWeak([]); setAsked([]); setRecent([]); setWrong([]); setLiveDifficulty(difficulty)
+  }
+
   const start = () => {
-    setScore(0); setTotal(0); setWeak([]); setAsked([]); setFocusTopic(null); setRecent([]); setLiveDifficulty(difficulty)
+    reset(); setFocusTopic(null)
     fetchQuestion([], null, difficulty)
   }
 
   // Drill a single weak topic — closes the loop from "here's what you're bad at" to practice.
   const startFocused = (t: string) => {
-    setScore(0); setTotal(0); setWeak([]); setAsked([]); setFocusTopic(t); setRecent([]); setLiveDifficulty(difficulty)
+    reset(); setFocusTopic(t)
     fetchQuestion([], t, difficulty)
   }
 
@@ -116,17 +134,19 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
     setTotal(t => t + 1)
     const correct = i === current.correctIndex
     if (correct) setScore(s => s + 1)
-    else setWeak(w => (w.includes(current.topic) ? w : [...w, current.topic]))
+    else {
+      setWeak(w => (w.includes(current.topic) ? w : [...w, current.topic]))
+      setWrong(w => [...w, { q: current, chosen: i }])
+    }
     persistAttempt(current.topic, correct, current._difficulty || liveDifficulty)   // remember this across sessions
     // Adapt: two right in a row → step up; two wrong in a row → step down. Keeps it challenging.
-    const nr = [...recent, correct].slice(-3)
-    setRecent(nr)
-    const last2 = nr.slice(-2)
-    if (last2.length === 2) {
-      const idx = ORDER.indexOf(liveDifficulty)
-      if (last2[0] && last2[1] && idx < 2) setLiveDifficulty(ORDER[idx + 1])
-      else if (!last2[0] && !last2[1] && idx > 0) setLiveDifficulty(ORDER[idx - 1])
-    }
+    // A step starts a fresh count, so each level needs its own two answers in a row.
+    const lvl = ORDER.indexOf(liveDifficulty)
+    const pair = recent.length > 0 && recent[recent.length - 1] === correct
+    const next = !pair ? lvl : Math.min(2, Math.max(0, lvl + (correct ? 1 : -1)))
+    setRecent(pair ? [] : [correct])
+    setLiveDifficulty(ORDER[next])
+    nextUp.current = { q: load(asked, focusTopic, ORDER[next]) }
   }
 
   const pct = total > 0 ? Math.round((score / total) * 100) : 0
@@ -144,7 +164,7 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
             <Target size={24} />
           </div>
           <div style={{ fontWeight:800, fontSize:17, color:'var(--t)' }}>Quiz Mode</div>
-          <div style={{ fontSize:12.5, color:'var(--t3)', lineHeight:1.6, maxWidth:280 }}>
+          <div dir="rtl" style={{ fontSize:12.5, color:'var(--t3)', lineHeight:1.6, maxWidth:280 }}>
             أسئلة اختيار من متعدد من مادة <b style={{ color:'var(--t2)' }}>{courseSlug}</b> نفسها.
             كل سؤال بيتولّد من محتوى المادة، ونتابع نقاط ضعفك في الآخر.
           </div>
@@ -173,7 +193,7 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
         {/* Persistent mastery: the topics this student has kept getting wrong, across sessions. */}
         {allTimeWeak.length > 0 && (
           <div style={{ background:'var(--s3)', border:'1px solid var(--br)', borderRadius:12, padding:'12px 14px' }}>
-            <div style={{ display:'flex', alignItems:'center', gap:6, fontSize:11.5, color:'var(--t3)', fontWeight:600, marginBottom:8 }}>
+            <div dir="rtl" style={{ display:'flex', alignItems:'center', gap:6, fontSize:11.5, color:'var(--t3)', fontWeight:600, marginBottom:8 }}>
               <History size={12} /> نقاط ضعفك من جلسات قبل كده — دوس تتمرن عليها
             </div>
             <div style={{ display:'flex', flexWrap:'wrap', gap:6 }}>
@@ -236,7 +256,7 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
     return (
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:12, color:'var(--t3)' }}>
         <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent)' }} />
-        <div style={{ fontSize:13 }}>بحضّر سؤال من مادتك…</div>
+        <div dir="rtl" style={{ fontSize:13 }}>بحضّر سؤال من مادتك…</div>
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
       </div>
     )
@@ -294,6 +314,19 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
             </div>
           </div>
         )}
+        {wrong.length > 0 && (
+          <div dir="rtl" style={{ width:'100%', display:'flex', flexDirection:'column', gap:9 }}>
+            <div dir="rtl" style={{ fontSize:12, color:'var(--t3)', fontWeight:600 }}>غلطاتك في الجلسة دي · Your mistakes</div>
+            {wrong.map(({ q, chosen }, i) => (
+              <div key={i} style={{ background:'var(--s3)', border:'1px solid var(--br)', borderRadius:12, padding:'12px 14px', fontSize:12.5, lineHeight:1.55, color:'var(--t2)' }}>
+                <div style={{ fontWeight:600, color:'var(--t)', marginBottom:6 }}><RichText content={q.question} /></div>
+                <div style={{ display:'flex', gap:6, color:'#ef4444' }}><X size={13} style={{ flexShrink:0, marginTop:3 }} /><span dir="auto" style={{ flex:1, minWidth:0 }}><RichText content={q.options[chosen]} /></span></div>
+                <div style={{ display:'flex', gap:6, color:'#22c55e' }}><Check size={13} style={{ flexShrink:0, marginTop:3 }} /><span dir="auto" style={{ flex:1, minWidth:0 }}><RichText content={q.options[q.correctIndex]} /></span></div>
+                <div style={{ borderTop:'1px solid var(--br)', marginTop:7, paddingTop:6 }}><RichText content={q.explanation} /></div>
+              </div>
+            ))}
+          </div>
+        )}
         <div style={{ display:'flex', gap:8, width:'100%', marginTop:4 }}>
           <button
             onClick={start}
@@ -332,6 +365,9 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
               from materials
             </span>
           )}
+          {current && !current.grounded && (
+            <span title="No matching course material — general question" style={{ fontSize:10, color:'#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', flexShrink:0 }}>سؤال عام</span>
+          )}
           <span title="Difficulty adapts to your performance" style={{ fontSize:10, fontWeight:700, color:'var(--t3)', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', flexShrink:0, textTransform:'capitalize' }}>
             {liveDifficulty}
           </span>
@@ -366,7 +402,7 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
                     onClick={() => answer(i)}
                     disabled={answered}
                     style={{
-                      textAlign:'left', padding:'11px 14px', borderRadius:11,
+                      textAlign:'start', padding:'11px 14px', borderRadius:11,
                       background:bg, border:'1px solid ' + border, color:fg,
                       cursor: answered ? 'default' : 'pointer', fontFamily:'var(--font)',
                       fontSize:13.5, lineHeight:1.5, display:'flex', alignItems:'flex-start', gap:10,
@@ -383,7 +419,7 @@ export function QuizView({ courseSlug, courseName, onExit, onStartExam }: Props)
                     }}>
                       {answered && isCorrect ? <Check size={13} /> : answered && isChosen ? <X size={13} /> : String.fromCharCode(65 + i)}
                     </span>
-                    <span style={{ flex:1 }}><RichText content={opt} /></span>
+                    <span dir="auto" style={{ flex:1, minWidth:0 }}><RichText content={opt} /></span>
                   </button>
                 )
               })}

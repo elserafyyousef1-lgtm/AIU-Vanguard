@@ -8,7 +8,9 @@
 // ───────────────────────────────────────────────────────────
 import { useState, useEffect, useRef } from 'react'
 import { GraduationCap, Loader2, ArrowLeft, ArrowRight, Check, X, RotateCcw, History, Trash2, Filter } from 'lucide-react'
+import toast from 'react-hot-toast'
 import { createClient } from '@/lib/supabase/client'
+import { useAuth } from '@/hooks/useAuth'
 import { RichText } from './RichText'
 import { FillTableInput } from './answers/FillTableInput'
 import { ComputeValueInput } from './answers/ComputeValueInput'
@@ -20,10 +22,12 @@ interface Props {
   courseSlug: string
   courseName?: string
   onExit: () => void
+  active: boolean                      // is this tab on screen?
+  onClock?: (label: string) => void    // time left, for the tab button
 }
 
 type Difficulty = 'easy' | 'medium' | 'hard'
-type Phase = 'intro' | 'loading' | 'exam' | 'error' | 'report' | 'past'
+type Phase = 'intro' | 'loading' | 'ready' | 'exam' | 'error' | 'report' | 'past'
 
 interface PastExam {
   id: string; course_name: string | null; difficulty: string | null
@@ -70,7 +74,21 @@ const SECONDS_PER_Q = 90
 
 const fmt = (s: number) => `${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')}`
 
-export function ExamView({ courseSlug, courseName, onExit }: Props) {
+// An unfinished exam is kept for this browser tab, so closing the panel or reloading the page
+// doesn't throw the answers away. The clock is paused while the exam is closed.
+interface SavedExam { questions: Question[]; answers: any[]; idx: number; timeLeft: number; difficulty: Difficulty; grounded: boolean | null; user: string }
+const savedKey = (course: string) => `vanguard-exam:${course}`
+function readSaved(course: string): SavedExam | null {
+  if (typeof window === 'undefined') return null
+  try {
+    const v = JSON.parse(sessionStorage.getItem(savedKey(course)) || 'null')
+    return v && Array.isArray(v.questions) && v.questions.length && Array.isArray(v.answers) && v.timeLeft > 0 ? v : null
+  } catch { return null }
+}
+function dropSaved(course: string) { try { sessionStorage.removeItem(savedKey(course)) } catch { /* ignore */ } }
+export const hasSavedExam = (course: string) => readSaved(course) !== null
+
+export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Props) {
   const [phase, setPhase] = useState<Phase>('intro')
   const [count, setCount] = useState(10)
   const [difficulty, setDifficulty] = useState<Difficulty>('medium')
@@ -87,9 +105,41 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
   const [loadingPast, setLoadingPast] = useState(false)
   const supabase = createClient()
   const submittedRef = useRef(false)
+  const deadline = useRef(0)                                             // real clock: a tab in the background can't slow it down
+  const [saved, setSaved] = useState<SavedExam | null>(() => readSaved(courseSlug))
+  const [confirming, setConfirming] = useState(false)                    // "you have unanswered questions"
+  const [deleting, setDeleting] = useState<string | null>(null)          // saved exam waiting for a second tap
+
+  const resume = () => {
+    if (!saved) return
+    setQuestions(saved.questions); setAnswers(saved.answers); setIdx(Math.min(saved.idx, saved.questions.length - 1))
+    setDifficulty(saved.difficulty); setGrounded(saved.grounded)
+    setReviewing(false); setMistakesOnly(false); setConfirming(false)
+    deadline.current = Date.now() + saved.timeLeft * 1000
+    setTimeLeft(saved.timeLeft)
+    submittedRef.current = false
+    setPhase('exam')
+  }
+  // On a shared computer the next student must not get this one's exam.
+  const { userId } = useAuth()
+  useEffect(() => { if (userId && saved && saved.user !== userId) discard() }, [userId, saved])   // eslint-disable-line react-hooks/exhaustive-deps
+
+  const activeRef = useRef(active)
+  activeRef.current = active
+  const begin = () => { deadline.current = Date.now() + timeLeft * 1000; setPhase('exam') }
+
+  const discard = () => { dropSaved(courseSlug); setSaved(null) }
+
+  useEffect(() => {
+    if ((phase !== 'exam' && phase !== 'ready') || submittedRef.current || timeLeft <= 0 || !userId) return
+    try { sessionStorage.setItem(savedKey(courseSlug), JSON.stringify({ questions, answers, idx, timeLeft, difficulty, grounded, user: userId })) } catch { /* storage full */ }
+  }, [phase, questions, answers, idx, timeLeft, difficulty, grounded, courseSlug, userId])
+
+  const clock = phase === 'exam' ? fmt(timeLeft) : phase === 'ready' ? 'جاهز' : ''
+  useEffect(() => { onClock?.(clock) }, [clock, onClock])
 
   const start = async () => {
-    setPhase('loading'); setError(''); setReviewing(false); setMistakesOnly(false)
+    setPhase('loading'); setError(''); setReviewing(false); setMistakesOnly(false); setConfirming(false)
     try {
       const res = await fetch('/api/ai-exam', {
         method: 'POST',
@@ -105,10 +155,11 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
       setQuestions(qs)
       setAnswers(new Array(qs.length).fill(null))
       setIdx(0)
+      deadline.current = Date.now() + qs.length * SECONDS_PER_Q * 1000
       setTimeLeft(qs.length * SECONDS_PER_Q)
       setGrounded(typeof data.grounded === 'boolean' ? data.grounded : null)
       submittedRef.current = false
-      setPhase('exam')
+      setPhase(activeRef.current ? 'exam' : 'ready')   // never start the clock behind the student's back
     } catch {
       setError('Connection error. Please try again.')
       setPhase('error')
@@ -118,7 +169,8 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
   const submit = async () => {
     if (submittedRef.current) return
     submittedRef.current = true
-    setSaving(true)
+    setSaving(true); setConfirming(false)
+    discard()
     // Save the FULL exam server-side (authoritative grading + reviewable later).
     try {
       const res = await fetch('/api/ai-exam/submit', {
@@ -162,7 +214,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
       .select('question, options, correct_index, chosen_index, explanation, topic, position, payload')
       .eq('exam_id', id).order('position')
     setLoadingPast(false)
-    if (!data || !data.length) return
+    if (!data || !data.length) { toast.error('مقدرتش أفتح الامتحان ده. / Could not open this exam.'); return }
     const WORKED = ['fill_table', 'compute_value', 'derive_equation']
     setQuestions(data.map((r: any) => {
       const pt = r.payload?.type
@@ -176,7 +228,10 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
   }
 
   const delExam = async (id: string) => {
-    await supabase.from('ai_exams').delete().eq('id', id)   // cascade removes its questions
+    if (deleting !== id) { setDeleting(id); return }        // first tap asks, second tap deletes
+    setDeleting(null)
+    const { error: delErr } = await supabase.from('ai_exams').delete().eq('id', id)   // cascade removes its questions
+    if (delErr) { toast.error('مقدرتش أمسحه. / Could not delete.'); return }
     setPastExams(p => p.filter(e => e.id !== id))
   }
 
@@ -184,7 +239,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
   useEffect(() => {
     if (phase !== 'exam') return
     if (timeLeft <= 0) { submit(); return }
-    const t = setInterval(() => setTimeLeft(s => s - 1), 1000)
+    const t = setInterval(() => setTimeLeft(Math.max(0, Math.ceil((deadline.current - Date.now()) / 1000))), 500)
     return () => clearInterval(t)
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, timeLeft])
@@ -202,10 +257,22 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
             <GraduationCap size={24} />
           </div>
           <div style={{ fontWeight:800, fontSize:17, color:'var(--t)' }}>Exam Simulator</div>
-          <div style={{ fontSize:12.5, color:'var(--t3)', lineHeight:1.6, maxWidth:290 }}>
+          <div dir="rtl" style={{ fontSize:12.5, color:'var(--t3)', lineHeight:1.6, maxWidth:290 }}>
             امتحان كامل محاكي لمادة <b style={{ color:'var(--t2)' }}>{courseSlug}</b> — من مواد المادة نفسها، بمؤقّت، وتقرير مفصّل بالمواضيع في الآخر.
           </div>
         </div>
+
+        {saved && saved.user === userId && (
+          <div style={{ background:'var(--s3)', border:'1px solid var(--accent-br)', borderRadius:12, padding:'12px 14px', display:'flex', flexDirection:'column', gap:9 }}>
+            <div dir="auto" style={{ fontSize:12.5, color:'var(--t2)', lineHeight:1.6 }}>
+              عندك امتحان لسه مخلصش: {saved.questions.length} سؤال، فاضل {fmt(saved.timeLeft)}.
+            </div>
+            <div style={{ display:'flex', gap:8 }}>
+              <button onClick={resume} style={{ flex:1, padding:'9px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:12.5, fontWeight:700, fontFamily:'var(--font)' }}>كمّل الامتحان · Resume</button>
+              <button onClick={discard} style={{ padding:'9px 12px', borderRadius:10, background:'transparent', color:'var(--t3)', border:'1px solid var(--br)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)' }}>سيبه</button>
+            </div>
+          </div>
+        )}
 
         <div>
           <div style={{ fontSize:11.5, color:'var(--t3)', marginBottom:8, textAlign:'center' }}>Questions</div>
@@ -233,7 +300,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
           </div>
         </div>
 
-        <div style={{ fontSize:11.5, color:'var(--t3)', textAlign:'center' }}>
+        <div dir="rtl" style={{ fontSize:11.5, color:'var(--t3)', textAlign:'center' }}>
           ⏱ الوقت: {fmt(count * SECONDS_PER_Q)} دقيقة
         </div>
 
@@ -255,12 +322,22 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
     return (
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:13, color:'var(--t3)', padding:20 }}>
         <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent)' }} />
-        <div style={{ fontSize:13.5, color:'var(--t2)', fontWeight:600, textAlign:'center' }}>بقرا مواد <b style={{ color:'var(--t)' }}>{courseName || courseSlug}</b> وبحضّرلك امتحانك…</div>
+        <div dir="rtl" style={{ fontSize:13.5, color:'var(--t2)', fontWeight:600, textAlign:'center' }}>بقرا مواد <b style={{ color:'var(--t)' }}>{courseName || courseSlug}</b> وبحضّرلك امتحانك…</div>
         <div style={{ width:190, height:4, borderRadius:2, background:'var(--s1)', overflow:'hidden' }}>
           <div style={{ width:'38%', height:'100%', background:'linear-gradient(90deg, transparent, var(--accent), transparent)', animation:'scan 1.1s ease-in-out infinite' }} />
         </div>
-        <div style={{ fontSize:11.5 }}>({count} سؤال — منها مسائل تُحَل زي امتحان الدكتور)</div>
+        <div dir="rtl" style={{ fontSize:11.5 }}>({count} سؤال{courseSlug === 'CSE311' ? ' — منها مسائل تُحَل زي امتحان الدكتور' : ''}) · ممكن ياخد لحد نص دقيقة</div>
         <style>{`@keyframes spin{to{transform:rotate(360deg)}} @keyframes scan{0%{transform:translateX(-120%)}100%{transform:translateX(400%)}}`}</style>
+      </div>
+    )
+  }
+
+  // ── Ready (finished loading while the student was on another tab) ──
+  if (phase === 'ready') {
+    return (
+      <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14, padding:20 }}>
+        <div dir="rtl" style={{ fontSize:14, color:'var(--t)', fontWeight:700, textAlign:'center' }}>امتحانك جاهز: {questions.length} سؤال في {fmt(timeLeft)}</div>
+        <button onClick={begin} style={{ padding:'10px 22px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)' }}>ابدأ · Start</button>
       </div>
     )
   }
@@ -284,14 +361,14 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
       <div style={{ flex:1, overflowY:'auto', padding:'20px', display:'flex', flexDirection:'column', gap:11 }}>
         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
           <button onClick={() => setPhase('intro')} style={{ padding:'7px 10px', borderRadius:9, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', display:'flex', alignItems:'center', fontFamily:'var(--font)' }}><ArrowLeft size={14} /></button>
-          <div style={{ fontWeight:800, fontSize:15, color:'var(--t)' }}>امتحاناتي المحفوظة</div>
+          <div dir="rtl" style={{ fontWeight:800, fontSize:15, color:'var(--t)' }}>امتحاناتي المحفوظة</div>
         </div>
         {loadingPast ? (
           <div style={{ display:'flex', justifyContent:'center', padding:30, color:'var(--t3)' }}>
             <Loader2 size={22} style={{ animation:'spin 0.9s linear infinite' }} /><style>{`@keyframes spin{to{transform:rotate(360deg)}}`}</style>
           </div>
         ) : pastExams.length === 0 ? (
-          <div style={{ textAlign:'center', color:'var(--t3)', fontSize:13, padding:'30px 10px', lineHeight:1.8 }}>
+          <div dir="rtl" style={{ textAlign:'center', color:'var(--t3)', fontSize:13, padding:'30px 10px', lineHeight:1.8 }}>
             لسه مفيش امتحانات محفوظة.<br />اعمل امتحان وهيتحفظ هنا عشان ترجعله وتراجع غلطاتك.
           </div>
         ) : (
@@ -306,7 +383,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
                   <span style={{ fontSize:11, color:'var(--t3)' }}>{when}{e.difficulty ? ' · ' + e.difficulty : ''}</span>
                 </button>
                 <button onClick={() => openExam(e.id)} style={{ padding:'7px 12px', borderRadius:9, background:'var(--s2)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>راجع</button>
-                <button onClick={() => delExam(e.id)} title="Delete" style={{ padding:'7px', borderRadius:9, background:'transparent', border:'1px solid var(--br)', color:'var(--t3)', cursor:'pointer', display:'flex' }}><Trash2 size={13} /></button>
+                <button onClick={() => delExam(e.id)} title={deleting === e.id ? 'Tap again to delete' : 'Delete'} aria-label={deleting === e.id ? 'Tap again to delete' : 'Delete'} style={{ padding:'7px', borderRadius:9, background:'transparent', border:'1px solid ' + (deleting === e.id ? '#ef4444' : 'var(--br)'), color: deleting === e.id ? '#ef4444' : 'var(--t3)', cursor:'pointer', display:'flex', alignItems:'center', gap:5, fontSize:11.5, fontWeight:700, fontFamily:'var(--font)' }}><Trash2 size={13} />{deleting === e.id && 'أكيد؟'}</button>
               </div>
             )
           })
@@ -398,7 +475,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
                     return (
                       <div key={oi} style={{ fontSize:12.5, color, display:'flex', gap:6, alignItems:'flex-start' }}>
                         <span style={{ flexShrink:0, fontWeight:700 }}>{String.fromCharCode(65 + oi)}.</span>
-                        <span style={{ flex:1 }}><RichText content={opt} /></span>
+                        <span dir="auto" style={{ flex:1, minWidth:0 }}><RichText content={opt} /></span>
                         {optRight && <Check size={12} style={{ flexShrink:0, marginTop:2 }} />}
                         {isMine && !optRight && <X size={12} style={{ flexShrink:0, marginTop:2 }} />}
                       </div>
@@ -440,7 +517,9 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
       {/* Top bar: progress + timer */}
       <div style={{ padding:'10px 20px', borderBottom:'1px solid var(--br)', flexShrink:0 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
-          <span style={{ fontSize:12.5, fontWeight:700, color:'var(--t2)' }}>Q {idx + 1} / {questions.length}</span>
+          <span style={{ fontSize:12.5, fontWeight:700, color:'var(--t2)' }}>Q {idx + 1} / {questions.length}
+            {grounded !== null && <span title={grounded ? 'From your course materials' : 'No indexed materials for this course — general questions'} style={{ marginInlineStart:8, fontSize:10, color: grounded ? 'var(--t3)' : '#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>{grounded ? 'from materials' : 'أسئلة عامة'}</span>}
+          </span>
           <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:12.5, fontWeight:700, color: low ? 'var(--accent)' : 'var(--t2)', fontFamily:'var(--font-mono)' }}>
             <svg width={16} height={16} style={{ transform:'rotate(-90deg)' }}>
               <circle cx={8} cy={8} r={6} fill="none" stroke="var(--s1)" strokeWidth={2.5} />
@@ -495,7 +574,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
                     key={i}
                     onClick={() => setAnswers(a => { const c = [...a]; c[idx] = i; return c })}
                     style={{
-                      textAlign:'left', padding:'11px 14px', borderRadius:11,
+                      textAlign:'start', padding:'11px 14px', borderRadius:11,
                       background: chosen ? 'rgba(224,38,75,0.12)' : 'var(--s3)',
                       border:'1px solid ' + (chosen ? 'var(--accent)' : 'var(--br)'),
                       color:'var(--t)', cursor:'pointer', fontFamily:'var(--font)',
@@ -505,7 +584,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
                     <span style={{ flexShrink:0, width:22, height:22, borderRadius:7, marginTop:1, display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:800, background: chosen ? 'var(--accent)' : 'var(--s2)', color: chosen ? 'white' : 'var(--t3)', border:'1px solid ' + (chosen ? 'transparent' : 'var(--br)') }}>
                       {String.fromCharCode(65 + i)}
                     </span>
-                    <span style={{ flex:1 }}><RichText content={opt} /></span>
+                    <span dir="auto" style={{ flex:1, minWidth:0 }}><RichText content={opt} /></span>
                   </button>
                 )
               })}
@@ -514,6 +593,14 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
           </>
         )}
       </div>
+
+      {confirming && (
+        <div role="alert" style={{ padding:'11px 16px', borderTop:'1px solid var(--br)', flexShrink:0, display:'flex', flexWrap:'wrap', alignItems:'center', gap:8, background:'rgba(217,164,65,0.10)' }}>
+          <span dir="auto" style={{ flex:'1 1 170px', fontSize:12.5, color:'var(--t2)', lineHeight:1.5 }}>لسه {questions.length - answeredCount} سؤال من غير إجابة. تسلّم برضه؟</span>
+          <button onClick={() => { setConfirming(false); setIdx(Math.max(0, questions.findIndex((x, i) => !isAnswered(x, answers[i])))) }} style={{ padding:'7px 12px', borderRadius:9, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>أكمّل حل</button>
+          <button onClick={submit} style={{ padding:'7px 12px', borderRadius:9, background:'var(--accent)', border:'none', color:'white', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>سلّم</button>
+        </div>
+      )}
 
       {/* Nav + submit */}
       <div style={{ padding:'12px 16px', borderTop:'1px solid var(--br)', flexShrink:0, display:'flex', alignItems:'center', gap:8 }}>
@@ -532,7 +619,7 @@ export function ExamView({ courseSlug, courseName, onExit }: Props) {
           >Next <ArrowRight size={14} /></button>
         ) : (
           <button
-            onClick={submit}
+            onClick={() => (answeredCount < questions.length ? setConfirming(true) : submit())}
             disabled={saving}
             style={{ padding:'9px 18px', borderRadius:10, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', border:'none', color:'white', cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.75 : 1, fontFamily:'var(--font)', fontSize:12.5, fontWeight:700 }}
           >{saving ? 'Saving…' : 'Submit'}</button>

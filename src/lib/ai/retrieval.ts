@@ -10,9 +10,14 @@
 // ───────────────────────────────────────────────────────────
 import { createClient } from '@/lib/supabase/server'
 import { embedText } from './embeddings'
+import { spreadPick } from './ragQuery'
 
-const MIN_SIMILARITY = 0.35
+// Measured on the CSE261 guide with real questions: on-topic ones score 0.67–0.81, off-topic ones
+// ("who won the match", "what is a B+ tree") 0.51–0.60. The old 0.35 let everything through, so
+// off-topic answers were labelled as coming from the course.
+const MIN_SIMILARITY = 0.6
 const TOP_K = 6
+const MAX_CITATIONS = 4
 
 export interface RagSource {
   title: string
@@ -72,9 +77,12 @@ export async function retrieveCourseContext(
       const seen = new Set<string>()
       for (const d of good) {
         const doc = d.document_id ? byId.get(d.document_id) : undefined
-        if (!doc?.title || seen.has(doc.title)) continue
-        seen.add(doc.title)
-        sources.push({ title: doc.title, page: typeof d.page === 'number' ? d.page : null, url: doc.file_url })
+        const page = typeof d.page === 'number' ? d.page : null
+        const key = `${doc?.title}|${page}`
+        // One chip per PAGE (not per document): a course often has a single big PDF.
+        if (!doc?.title || seen.has(key) || sources.length >= MAX_CITATIONS) continue
+        seen.add(key)
+        sources.push({ title: doc.title, page, url: doc.file_url })
       }
     }
 
@@ -83,3 +91,59 @@ export async function retrieveCourseContext(
     return EMPTY // RAG is best-effort — never block the tutor.
   }
 }
+
+// ───────────────────────────────────────────────────────────
+// Whole-course sampling, for exams / quizzes / plans.
+// Similarity search answers "which passages match this question". It cannot answer "give me the
+// whole course": a fixed query like "key concepts" returns the same 6 passages every time, so
+// every mock exam used to be written from the same few pages. This reads across ALL documents.
+// RLS applies (document_chunks_read), so a student only samples courses they can open.
+// ───────────────────────────────────────────────────────────
+interface SampleRow { id: string; document_id: string | null; chunk_index: number | null; page: number | null }
+
+export async function sampleCourse(
+  courseSlug: string | undefined,
+  opts: { passages: number; run?: number; clip?: number },
+): Promise<string[]> {
+  if (!courseSlug) return []
+  try {
+    const supabase = createClient()
+    // The API returns at most 1000 rows at a time.
+    const all: SampleRow[] = []
+    for (let from = 0; from < 5000; from += 1000) {
+      const { data: rows } = await supabase
+        .from('document_chunks').select('id, document_id, chunk_index, page')
+        .eq('course', courseSlug).order('document_id').order('chunk_index').range(from, from + 999)
+      all.push(...((rows || []) as SampleRow[]))
+      if (!rows || rows.length < 1000) break
+    }
+    if (!all.length) return []
+    // Ids are random; upload order is the closest thing to the order the course is taught in.
+    const { data: docs } = await supabase
+      .from('course_documents').select('id').eq('course', courseSlug).order('created_at')
+    const rank = new Map((docs || []).map((d: any, i: number) => [d.id as string, i]))
+    const rankOf = (r: SampleRow) => rank.get(r.document_id || '') ?? Number.MAX_SAFE_INTEGER
+    all.sort((a, b) => rankOf(a) - rankOf(b))   // stable: keeps chunk order inside each document
+
+    // `run` consecutive chunks per pick, so a passage isn't cut in the middle of an idea.
+    const run = Math.max(1, opts.run ?? 1)
+    const picks = spreadPick(all.length, opts.passages).map((i) => {
+      const group: SampleRow[] = []
+      for (let j = i; j < Math.min(all.length, i + run) && all[j].document_id === all[i].document_id; j++) group.push(all[j])
+      return group
+    })
+    const ids = Array.from(new Set(picks.flat().map((r) => r.id)))
+    const { data: texts } = await supabase.from('document_chunks').select('id, content').in('id', ids)
+    const byId = new Map((texts || []).map((t: any) => [t.id as string, String(t.content || '')]))
+    const used = new Set<string>()
+    return picks
+      .map((g) => g.filter((r) => !used.has(r.id) && used.add(r.id)).map((r) => byId.get(r.id) || '').filter(Boolean).join('\n'))
+      .filter(Boolean)
+      .map((t) => (opts.clip ? t.slice(0, opts.clip) : t))
+  } catch {
+    return []
+  }
+}
+
+export const asMaterial = (passages: string[]) =>
+  passages.map((p, i) => `[Course material ${i + 1}]\n${p}`).join('\n\n')

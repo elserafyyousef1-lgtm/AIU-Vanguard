@@ -19,12 +19,14 @@ import {
 } from '@/lib/notificationStore'
 import { Skeleton } from '@/components/ui/Skeleton'
 
+const AI_CREDIT_TEXT = 'رصيد الـ AI المدفوع خلص. الموقع شغال على المجاني لحد ما تشحن. دوس هنا للشحن.'
+
 const typeText = (t: string, meta?: string | null) => {
   switch (t) {
     case 'like': return 'liked your post'
     case 'comment': return 'commented on your post'
     case 'reply': return 'replied to your comment'
-    case 'message': return 'sent you a message'
+    case 'message': return meta === 'ai_credit' ? AI_CREDIT_TEXT : 'sent you a message'
     case 'post': return 'shared a new post'
     case 'promotion': return 'promoted you to a new role 🎉'
     case 'teach_request': return `requested to teach ${meta || 'a course'}`
@@ -163,6 +165,7 @@ export function NotificationBell() {
       reload(); return
     }
     if (n.type === 'welcome') { router.push('/dashboard'); reload(); return }
+    if (n.type === 'message' && n.meta === 'ai_credit') { window.open('https://platform.claude.com/settings/billing', '_blank', 'noopener'); reload(); return }
     if (n.type === 'message') router.push(n.conversation_id ? `/messages?c=${n.conversation_id}` : '/messages')
     else if (n.post_id) {
       const course = n.post?.course_tag
@@ -274,13 +277,13 @@ export function NotificationBell() {
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, color: 'var(--t)', lineHeight: 1.4 }}>
-                  {n.type !== 'welcome' && (
+                  {n.type !== 'welcome' && n.meta !== 'ai_credit' && (
                     <><span style={{ fontWeight: 700 }}>{n.actor?.full_name || 'Someone'}</span>{' '}</>
                   )}
-                  <span style={{ color: n.type === 'welcome' ? 'var(--t)' : 'var(--t2)', fontWeight: n.type === 'welcome' ? 700 : 400 }}>{typeText(n.type, n.meta)}</span>
+                  <span dir={n.meta === 'ai_credit' ? 'rtl' : undefined} style={{ display: n.meta === 'ai_credit' ? 'block' : undefined, color: n.type === 'welcome' ? 'var(--t)' : 'var(--t2)', fontWeight: n.type === 'welcome' ? 700 : 400 }}>{typeText(n.type, n.meta)}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                  {typeIcon(n.type)}
+                  {n.meta === 'ai_credit' ? <Sparkles size={13} color="#f59e0b" /> : typeIcon(n.type)}
                   <span style={{ fontSize: 11.5, color: 'var(--t3)' }}>{relTime(n.created_at)}</span>
                 </div>
               </div>
