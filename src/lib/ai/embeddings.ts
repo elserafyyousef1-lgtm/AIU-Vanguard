@@ -60,8 +60,11 @@ export async function embedText(text: string, taskType: EmbedTask, opts: EmbedOp
     const detail = await res.text().catch(() => '')
     lastErr = `Embedding failed (${res.status}): ${detail.slice(0, 200)}`
     // 429 (quota) and 5xx are transient — back off and retry. Everything else is fatal.
+    // Keep the backoff short: ingestion runs inside a 60s serverless budget, so a long
+    // sleep (the old 5→10→15→20s) could push a single chunk past the function deadline and
+    // get the whole job killed mid-run. The ingest route's own time budget is the real guard.
     if ((res.status === 429 || res.status >= 500) && attempt < retries) {
-      await sleep(Math.min(30000, 5000 * (attempt + 1)))
+      await sleep(Math.min(8000, 3000 * (attempt + 1)))
       continue
     }
     throw new Error(lastErr)

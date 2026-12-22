@@ -103,18 +103,35 @@ export async function POST(req: NextRequest) {
     }
     if (selected.length === 0) throw new Error('Document produced no usable text chunks.')
 
-    // 4) Embed + collect rows. Done in small concurrent batches so an 80-chunk document
-    //    finishes well inside the function's time budget; each embedding still gets a long
-    //    deadline + 429/5xx retry so a transient free-tier quota blip never leaves the whole
-    //    document unindexed (the bug that silently dropped earlier uploads).
+    // 4) Embed + store INCREMENTALLY, in small concurrent batches, under a hard time budget.
+    //    Each batch is embedded then inserted right away, so progress is durable: if a batch
+    //    hits the free-tier quota (429) or we approach the serverless deadline, we stop and
+    //    keep everything already stored instead of losing the whole job. This is what makes a
+    //    quota blip survivable — the old all-at-once insert meant a mid-run timeout left the
+    //    document stuck at "processing" forever with zero chunks.
     const CONCURRENCY = 4
-    const rows: { document_id: string; course: string; content: string; embedding: string; chunk_index: number; page: number | null }[] = []
+    const DEADLINE_MS = 50_000           // finalize well before Vercel's 60s hard kill
+    const startedAt = Date.now()
+    let stored = 0
+    let stoppedEarly = false
+    let lastEmbedErr = ''
+
     for (let i = 0; i < selected.length; i += CONCURRENCY) {
+      if (Date.now() - startedAt > DEADLINE_MS) { stoppedEarly = true; break }
       const batch = selected.slice(i, i + CONCURRENCY)
-      const embedded = await Promise.all(
-        batch.map((c) => embedText(c.content, 'RETRIEVAL_DOCUMENT', { timeoutMs: 15000, retries: 4 }))
-      )
-      batch.forEach((c, j) => rows.push({
+      let embedded: number[][]
+      try {
+        embedded = await Promise.all(
+          batch.map((c) => embedText(c.content, 'RETRIEVAL_DOCUMENT', { timeoutMs: 12000, retries: 2 }))
+        )
+      } catch (e: any) {
+        // Embedding this batch failed (usually a free-tier 429). Keep what's already stored
+        // and stop — the document stays usable and can be re-indexed for the rest later.
+        lastEmbedErr = String(e?.message || e)
+        stoppedEarly = true
+        break
+      }
+      const batchRows = batch.map((c, j) => ({
         document_id: doc.id,
         course,
         content: c.content,
@@ -122,21 +139,31 @@ export async function POST(req: NextRequest) {
         chunk_index: c.index,
         page: c.page,
       }))
+      const { error: insErr } = await supabase.from('document_chunks').insert(batchRows)
+      if (insErr) throw new Error('Could not store chunks: ' + insErr.message)  // data problem, not quota → fatal
+      stored += batchRows.length
     }
 
-    // 5) Store chunks + mark ready.
-    const { error: insErr } = await supabase.from('document_chunks').insert(rows)
-    if (insErr) throw new Error('Could not store chunks: ' + insErr.message)
-
+    // 5) Finalize with a TERMINAL status. Zero stored ⇒ genuine failure (retryable, not stuck).
+    if (stored === 0) {
+      throw new Error(lastEmbedErr || 'Embedding produced no chunks (free-tier quota — retry in a minute).')
+    }
+    const complete = stored >= selected.length
     await supabase
       .from('course_documents')
-      .update({ status: 'ready', chunk_count: rows.length })
+      .update({
+        status: 'ready',
+        chunk_count: stored,
+        error: complete ? null : `Indexed ${stored}/${selected.length} sections (quota/time limit — re-upload to finish).`,
+      })
       .eq('id', doc.id)
 
     return NextResponse.json({
       ok: true,
       documentId: doc.id,
-      chunksStored: rows.length,
+      chunksStored: stored,
+      partial: !complete,
+      stoppedEarly,
       truncated: selected.length >= MAX_CHUNKS,
     })
   } catch (e: any) {
