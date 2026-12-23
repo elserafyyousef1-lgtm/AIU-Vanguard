@@ -12,15 +12,11 @@ import { createClient } from '@/lib/supabase/server'
 export const TUTOR_MODEL = 'claude-sonnet-5-6'
 type Effort = 'low' | 'medium' | 'high'
 
-// Every request below spends real money, so each student has a daily share of the paid AI. After it
-// they simply continue on the free backup. (Counted in Postgres, so it holds across all instances.)
-const PAID_PER_DAY = 60
-
+// Every request below spends real money, so each student has a daily share of the paid AI (60, or 15 on
+// an account's first day) and the whole site has one too (800). After it they simply continue on the
+// free backup. The numbers live in the database function ai_paid_hit.
 async function hasPaidShare(): Promise<boolean> {
-  const supabase = createClient()
-  const { data: { user } } = await supabase.auth.getUser()
-  if (!user) return false
-  const { data } = await supabase.rpc('rate_limit_hit', { p_bucket: `ai-paid:${user.id}`, p_max: PAID_PER_DAY, p_window: 86_400 })
+  const { data } = await createClient().rpc('ai_paid_hit')
   return data === true   // limiter down → free backup, never unlimited spending
 }
 

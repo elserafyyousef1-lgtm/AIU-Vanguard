@@ -1,0 +1,49 @@
+<!doctype html>
+<!-- Microsoft sends people back here after they sign in with their university account. A plain page on purpose:
+     the site's own sign-in code also reads ?code= and ?error= from the address, and must not see Microsoft's. -->
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<meta name="robots" content="noindex">
+<meta name="referrer" content="no-referrer">
+<title>AIU Vanguard</title>
+<style>body{margin:0;min-height:100vh;display:grid;place-items:center;background:#0b0b0e;color:#c9c9d2;font:16px/1.6 system-ui,sans-serif;text-align:center;padding:20px;box-sizing:border-box}a{color:#ff5c7a}</style>
+</head>
+<body>
+<p id="m">Connecting your university account…</p>
+<noscript>Please turn on JavaScript, then try again from Settings.</noscript>
+<script>
+(async function () {
+  var p = new URLSearchParams(location.search), here = location.origin + location.pathname, saved = null
+  history.replaceState(null, '', location.pathname)
+  function back(result, code) {
+    location.replace('/settings?university=' + result + (code ? '&code=' + code : '') + '#university')
+  }
+  try { saved = JSON.parse(localStorage.getItem('aiu-ms')); localStorage.removeItem('aiu-ms') } catch (e) {}
+  // Only the browser that started this sign-in, a moment ago, may finish it.
+  if (!saved || !p.get('state') || p.get('state') !== saved.state || Date.now() - saved.at > 15 * 60000) return back('expired')
+  if (p.get('error')) {
+    var aad = (p.get('error_description') || '').match(/AADSTS\d+/)
+    // AADSTS65004 = the person pressed Cancel on the permissions page.
+    var gaveUp = aad ? aad[0] === 'AADSTS65004' : p.get('error') === 'access_denied'
+    return gaveUp ? back('cancelled') : back('refused', aad && aad[0])
+  }
+  try {
+    var res = await fetch('https://login.microsoftonline.com/' + saved.tenant + '/oauth2/v2.0/token', {
+      method: 'POST',
+      body: new URLSearchParams({ client_id: saved.client, grant_type: 'authorization_code', code: p.get('code') || '',
+        redirect_uri: here, code_verifier: saved.verifier, scope: 'openid profile email' }),
+    })
+    var t = await res.json()
+    if (!t.id_token) {
+      var c = String(t.error_description || '').match(/AADSTS\d+/)
+      return back('refused', c && c[0])
+    }
+    localStorage.setItem('aiu-ms-id', t.id_token)   // Settings reads it once and removes it
+    back('finish')
+  } catch (e) { back('error') }
+})()
+</script>
+</body>
+</html>

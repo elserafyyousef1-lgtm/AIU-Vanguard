@@ -21,8 +21,11 @@ interface Row {
   post: { course_tag: string | null } | null; actor: { full_name: string | null } | null
 }
 
+// People choose their own name and it lands in the subject: no links, no line breaks, not a whole advert.
+const plain = (s: string) => s.replace(/\S*(:\/\/|www\.)\S*/gi, '').replace(/\.(?=\S)/g, '. ').replace(/\s+/g, ' ').trim().slice(0, 40)
+
 function content(n: Row) {
-  const actor = n.actor?.full_name || 'AIU Vanguard'
+  const actor = plain(n.actor?.full_name ?? '') || 'AIU Vanguard'
   const course = String(n.meta ?? n.post?.course_tag ?? '')
   const base = `${APP}/courses/${encodeURIComponent(course.toLowerCase())}`
   switch (n.type) {
@@ -30,6 +33,7 @@ function content(n: Row) {
       if (n.meta === 'ai_credit') return { subject: 'The paid AI credit has run out', line: 'The paid AI credit has run out. The site is answering with the free AI until you top it up.', cta: 'Top up', href: 'https://platform.claude.com/settings/billing' }
       return { subject: `${actor} sent you a message`, line: `${actor} sent you a new message on AIU Vanguard.`, cta: 'Open the chat', href: n.conversation_id ? `${APP}/messages?c=${n.conversation_id}` : `${APP}/messages` }
     case 'post': return { subject: course ? `New post in ${course}` : `${actor} shared a new post`, line: course ? `${actor} shared a new post in the ${course} community.` : `${actor} shared a new post in the AIU Vanguard community.`, cta: 'Read the post', href: `${APP}/community${course ? `/${encodeURIComponent(course)}` : ''}#post-${n.post_id}` }
+    case 'post_pending': return { subject: 'A post is waiting for your approval', line: `${actor} wrote a post in the community${course ? ` (${course})` : ''}. Nobody can see it until you or another admin approves it.`, cta: 'Read and decide', href: `${APP}/community#review` }
     case 'material': return { subject: `New material in ${course}`, line: `${actor} added new course material in ${course}.`, cta: 'View course', href: `${base}/modules` }
     case 'assignment': return { subject: `New assignment in ${course}`, line: `${actor} posted a new assignment in ${course}.`, cta: 'View assignment', href: `${base}/assignments` }
     case 'grade_released': return { subject: `Your grade in ${course} is out`, line: `Your grade in ${course} has been released.`, cta: 'View grade', href: `${base}/assignments` }

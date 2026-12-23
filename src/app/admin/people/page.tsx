@@ -5,6 +5,7 @@
 // • Search by name or student ID (scales to many users)
 // • Change anyone's global role (gated by hierarchy + DB-enforced)
 // • Assign / unassign people to courses (doctor / master / guider)
+// • Owner only: a new password for somebody who forgot it, and a wrong student ID
 // • Owner sees & controls everything (never themselves);
 //   Admin can't see the owner and can't grant/revoke admin.
 // Protected by middleware: only owner/admin reach /admin/*.
@@ -16,6 +17,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNav } from '@/components/layout/SiteNav'
 import { playSound } from '@/lib/sound'
+import { AccountAccess } from '@/components/admin/AccountAccess'
 import toast from 'react-hot-toast'
 import {
   Loader2, Shield, Search, ChevronDown, ChevronUp,
@@ -329,7 +331,7 @@ export default function PeoplePage() {
                     {/* Expand */}
                     <button
                       onClick={() => { setExpanded(isOpen ? null : p.id); setDraftRole('master'); setRaiseRole(false); if (courses[0]) setDraftCourse(courses[0].code) }}
-                      title="Course assignments"
+                      title={isOwner ? 'Courses and signing in' : 'Course assignments'}
                       style={{
                         display: 'flex', alignItems: 'center', gap: 5, padding: '7px 11px', borderRadius: 9,
                         background: isOpen ? 'rgba(224,38,75,0.1)' : 'var(--s3)',
@@ -341,7 +343,7 @@ export default function PeoplePage() {
                     </button>
                   </div>
 
-                  {/* Expanded: assignments */}
+                  {/* Expanded: assignments, and signing in (owner only) */}
                   {isOpen && (
                     <div style={{ padding: '4px 16px 16px', borderTop: '1px solid var(--br)' }}>
                       <div style={{ fontSize: 11.5, color: 'var(--t3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '12px 0 9px' }}>
@@ -398,6 +400,13 @@ export default function PeoplePage() {
                       <p style={{ fontSize: 11.5, color: 'var(--t3)', marginTop: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <UserCog size={12} /> Tip: set the role above to match their course duty (e.g. role “master” + assigned as master).
                       </p>
+                      {isOwner && !isSelf && p.role !== 'owner' && (<>
+                        <div style={{ fontSize: 11.5, color: 'var(--t3)', fontWeight: 600, textTransform: 'uppercase', letterSpacing: '0.05em', margin: '20px 0 9px', paddingTop: 16, borderTop: '1px solid var(--br)' }}>
+                          Signing in
+                        </div>
+                        <AccountAccess id={p.id} name={p.full_name} studentId={idMap[p.id] || null}
+                          onStudentId={v => setIdMap(m => ({ ...m, [p.id]: v || '' }))} />
+                      </>)}
                     </div>
                   )}
                 </div>

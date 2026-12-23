@@ -7,6 +7,7 @@
 // ───────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
+import { saveAvatar } from '@/lib/avatar'
 import { createClient } from '@/lib/supabase/client'
 import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
@@ -59,6 +60,7 @@ export default function ProfilePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [uploadingGallery, setUploadingGallery] = useState(false)
   const [lightbox, setLightbox] = useState<string | null>(null)
+  const [verified, setVerified] = useState(false)   // connected a real university account
 
   useEffect(() => {
     if (!profileId) return
@@ -75,6 +77,8 @@ export default function ProfilePage() {
       setLoading(false)
     }
     load()
+    setVerified(false)
+    supabase.from('university_accounts').select('user_id').eq('user_id', profileId).eq('matches', true).maybeSingle().then(({ data }) => setVerified(!!data))
   }, [profileId])
 
   const isSelf = userId === profileId
@@ -114,14 +118,7 @@ export default function ProfilePage() {
     if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB.'); return }
     setUploadingAvatar(true)
     try {
-      const ext = file.name.split('.').pop()
-      const path = `${userId}/avatar.${ext}`
-      const { error: upErr } = await supabase.storage.from('avatars').upload(path, file, { upsert: true })
-      if (upErr) throw upErr
-      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path)
-      const url = `${pub.publicUrl}?t=${Date.now()}`
-      const { error: updErr } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', userId)
-      if (updErr) throw updErr
+      const url = await saveAvatar(userId, file, (profile as any)?.avatar_url)
       setProfile((p: any) => ({ ...p, avatar_url: url }))
       toast.success('Photo updated.')
     } catch {
@@ -289,6 +286,9 @@ export default function ProfilePage() {
                 fontSize:12, fontWeight:700, background:`${meta.color}1a`,
                 color:meta.color, border:`1px solid ${meta.color}40`,
               }}>{meta.label}</span>
+              {verified && (
+                <span title="Signed in with a real university account" style={{ display:'inline-flex', alignItems:'center', gap:4, marginLeft:6, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700, color:'#10b981', background:'rgba(16,185,129,0.1)', border:'1px solid rgba(16,185,129,0.25)' }}><Check size={12} /> AIU account</span>
+              )}
             </div>
           </div>
 

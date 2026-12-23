@@ -7,10 +7,12 @@ import { InstallSteps } from '@/components/ui/InstallSteps'
 import { UPDATE, type UpdateItem } from '@/lib/data/updates'
 import { useInstall } from '@/lib/install'
 import { useUIStore } from '@/lib/store'
+import { useUniversityOpen } from '@/lib/university'
 
 export default function UpdatesPage() {
   const { mode, install, steps, closeSteps } = useInstall()
   const setCmdOpen = useUIStore(s => s.setCmdOpen)
+  const university = useUniversityOpen()
 
   const run = (a: UpdateItem['action']) => {
     if (a === 'ai') window.dispatchEvent(new Event('aiu-open-ai'))
@@ -35,7 +37,8 @@ export default function UpdatesPage() {
       <main dir="rtl" style={{ maxWidth: 920, margin: '0 auto', padding: 'clamp(26px,5vw,48px) 18px 90px' }}>
         <p style={{ fontSize: 13, color: 'var(--t3)', marginBottom: 6 }}>{UPDATE.date}</p>
         <h1 style={{ fontSize: 'clamp(25px,5vw,36px)', fontWeight: 800, color: 'var(--t)', letterSpacing: 0, lineHeight: 1.35 }}>{UPDATE.title}</h1>
-        <p style={{ color: 'var(--t2)', fontSize: 15, lineHeight: 1.8, margin: '8px 0 26px' }}>دي كل الحاجات الجديدة. دوس على أي واحدة وهتوديك عندها.</p>
+        <p style={{ color: 'var(--t2)', fontSize: 15, lineHeight: 1.8, margin: '8px 0 26px' }}>دوس على أي حاجة وجرّبها.</p>
+        {university && <Link href={UPDATE.university.card.href!} className="upd-card upd-main">{inside(UPDATE.university.card)}</Link>}
         <div className="upd-grid">
           {UPDATE.items.map(it => it.href
             ? <Link key={it.title} href={it.href} className="upd-card">{inside(it)}</Link>

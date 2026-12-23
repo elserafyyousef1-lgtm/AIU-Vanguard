@@ -8,6 +8,7 @@ import { useUIStore } from '@/lib/store'
 import { BookOpen, Trophy, BarChart3, Clock, Lock, CheckCircle2, EyeOff, ArrowRight, CalendarClock, Sparkles, Brain, Target, TrendingUp } from 'lucide-react'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
+import { UniversityCard } from './UniversityCard'
 
 interface Enr { id: string; course: string; enrolled_at: string; completed: boolean }
 interface RankRow { rank: number; total: number; score: number }
@@ -123,6 +124,7 @@ export function StudentHub({ userId }: { userId: string }) {
 
   return (
     <div className="anim-2">
+      <UniversityCard />
       {/* ── What's next (deadlines + DB-computed GPA) ── */}
       {(deadlines.length > 0 || gpa !== null) && (
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 26 }}>

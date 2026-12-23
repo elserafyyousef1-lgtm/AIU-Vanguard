@@ -6,36 +6,42 @@ import { useRouter } from 'next/navigation'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import { ScrollProgress } from '@/components/ui/ScrollProgress'
 import { createClient, liveTopic } from '@/lib/supabase/client'
-import { Heart, MessageCircle, Send, Loader2, Image as ImageIcon, X, MoreHorizontal, Trash2, Pencil, Check, FileText, Video } from 'lucide-react'
+import { Heart, MessageCircle, Send, Loader2, Image as ImageIcon, X, MoreHorizontal, Trash2, Pencil, Check, FileText, Video, Hourglass, CircleSlash } from 'lucide-react'
 import { COURSES } from '@/lib/data/courses'
 import { useAuth } from '@/hooks/useAuth'
 import toast from 'react-hot-toast'
-import type { Post } from '@/types'
+import { Linkify, PostAvatar, PostMedia, roleBadge, timeAgo } from './parts'
+import { PostReview } from './PostReview'
+import { ShareButton } from './ShareButton'
 
 // The University Requirements track (semester 9) is split out so its ~16 courses collapse
 // under one toggle instead of flooding the community with tags.
 const REQ_SEM_ID = 9
 
-// Relative "time ago" — feels alive, like any social feed (falls back to a date after a week).
-function timeAgo(iso: string): string {
-  const s = Math.floor((Date.now() - new Date(iso).getTime()) / 1000)
-  if (s < 60) return 'now'
-  const m = Math.floor(s / 60); if (m < 60) return `${m}m`
-  const h = Math.floor(m / 60); if (h < 24) return `${h}h`
-  const d = Math.floor(h / 24); if (d < 7) return `${d}d`
-  return new Date(iso).toLocaleDateString('en-EG', { month: 'short', day: 'numeric' })
-}
+const PAGE = 50
+const POST_FIELDS = `
+  *,
+  profiles:user_id (full_name, avatar_url, role),
+  post_likes (user_id),
+  comments (id, content, created_at, user_id, reply_to, profiles:user_id (full_name, role, avatar_url), comment_likes (user_id))
+`
 
-// Render post text with clickable links; all non-URL text stays React-escaped (XSS-safe).
-function Linkify({ text }: { text: string }) {
-  const parts = text.split(/(https?:\/\/[^\s]+)/g)
-  return <>{parts.map((p, i) => /^https?:\/\//.test(p)
-    ? <a key={i} href={p} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)', wordBreak: 'break-all' }}>{p}</a>
-    : p)}</>
+// The files of a post, as paths inside their storage buckets.
+const storedFiles = (post: any): Record<string, string[]> => {
+  const out: Record<string, string[]> = { 'post-images': [], 'post-files': [] }
+  const urls = [post.image_url, post.file_url, ...(Array.isArray(post.file_urls) ? post.file_urls.map((f: any) => f?.url) : [])]
+  for (const u of urls) for (const bucket of Object.keys(out)) {
+    const path = typeof u === 'string' ? u.split(`/object/public/${bucket}/`)[1] : undefined
+    if (path) { try { out[bucket].push(decodeURIComponent(path)) } catch { /* not one of ours */ } }
+  }
+  return out
 }
 
 export function CommunityView({ courseFilter }: { courseFilter: string | null }) {
   const [posts, setPosts] = useState<any[]>([])
+  const [mine, setMine] = useState<any[]>([])                 // my own posts that are waiting or were not approved
+  const [limit, setLimit] = useState(PAGE)
+  const [hasMore, setHasMore] = useState(false)
   const [loading, setLoading] = useState(true)
   const [newPost, setNewPost] = useState('')
   const [courseTag, setCourseTag] = useState(courseFilter || '')
@@ -56,11 +62,9 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
   const [editText, setEditText] = useState('')
   const { role, isStaff, isMaster, myCourses, userId, profile: myProfile, isAdmin, loading: authLoading } = useAuth()
   const router = useRouter()
-  // Hierarchy: general feed → owner/admin/doctor/master.
-  // Course pages → owner/admin anywhere; doctor/master/guider only in their assigned courses.
-  const canPost = courseFilter
-    ? (role === 'owner' || role === 'admin' || myCourses.includes(courseFilter))
-    : (isStaff || isMaster)
+  // Everybody can post. These people publish straight away; a student's post goes to the admins first.
+  // Only a label here: the database decides (can_publish_in / post_guard).
+  const postsFreely = (target: string) => isAdmin || (target ? myCourses.includes(target) : (isStaff || isMaster))
   const supabase = createClient()
   const [csCodes, setCsCodes] = useState<string[]>([])
   const [reqCodes, setReqCodes] = useState<string[]>([])
@@ -69,12 +73,15 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
   const [loadError, setLoadError] = useState(false)          // failed load vs truly-empty feed
   const [lightbox, setLightbox] = useState<string | null>(null)  // full-size image viewer
   const [confirmDelPost, setConfirmDelPost] = useState<string | null>(null)  // two-step post delete
-  const deepLinked = useRef(false)                            // resolve a #post-xxx deep link once
+  const deepLinked = useRef(false)                            // resolve a post link once
+  const wanted = useRef<string | null | undefined>(undefined) // the post a link asked for (#post-… or ?post=…)
 
   // The composer offers only courses this person may post to (same rule as posts_insert_own).
   const canTag = (code: string) => isAdmin || myCourses.includes(code)
   const tagCs = csCodes.filter(canTag)
   const tagReqs = reqCodes.filter(canTag)
+  const free = postsFreely(courseFilter || courseTag)
+  const ready = !!(newPost.trim() || imageFile || pdfFiles.length || videoUrl.trim()) && !!user
 
   // Compact tag-button style (shared by the composer). Requirement courses (not in the
   // static COURSES map) fall back to the sky accent used by the requirements track.
@@ -99,32 +106,36 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
 
   // Load posts
   const loadPosts = useCallback(async () => {
-    let query = supabase
-      .from('posts')
-      .select(`
-        *,
-        profiles:user_id (full_name, avatar_url, role),
-        post_likes (user_id),
-        comments (id, content, created_at, user_id, reply_to, profiles:user_id (full_name, role, avatar_url), comment_likes (user_id))
-      `)
-      .order('created_at', { ascending: false })
-      .limit(50)
-
-    // Per-course community: show only this course's posts.
-    // General community: show only general posts (no course tag).
-    if (courseFilter) {
-      query = query.eq('course_tag', courseFilter)
-    } else {
-      query = query.is('course_tag', null)
+    if (wanted.current === undefined) {
+      const id = window.location.hash.match(/^#post-([\da-f-]{36})$/i)?.[1] ?? new URLSearchParams(window.location.search).get('post')
+      wanted.current = id && /^[\da-f-]{36}$/i.test(id) ? id : null
     }
+    // Per-course community: only this course's posts. General community: only posts with no course tag.
+    const here = (q: any) => courseFilter ? q.eq('course_tag', courseFilter) : q.is('course_tag', null)
+    const { data: { session } } = await supabase.auth.getSession()
+    const uid = session?.user?.id
+    const [feed, own] = await Promise.all([
+      here(supabase.from('posts').select(POST_FIELDS).eq('status', 'published'))
+        .order('published_at', { ascending: false }).limit(limit + 1),
+      uid
+        ? here(supabase.from('posts').select('*, profiles:user_id (full_name, avatar_url, role)').eq('user_id', uid).neq('status', 'published'))
+            .order('created_at', { ascending: false })
+        : Promise.resolve({ data: [], error: null }),
+    ])
+    if (feed.error) { setLoadError(true); setLoading(false); return }
 
-    const { data, error } = await query
-
-    if (error) { setLoadError(true); setLoading(false); return }
+    const rows: any[] = (feed.data || []).slice(0, limit)
+    // A link can point at a post older than the ones on screen: fetch that one too.
+    if (wanted.current && !rows.some(r => r.id === wanted.current) && !(own.data || []).some((r: any) => r.id === wanted.current)) {
+      const { data: one } = await here(supabase.from('posts').select(POST_FIELDS).eq('status', 'published').eq('id', wanted.current)).maybeSingle()
+      if (one) rows.push(one)
+    }
     setLoadError(false)
-    setPosts(data || [])
+    setHasMore((feed.data || []).length > limit)
+    setPosts(rows)
+    if (!own.error) setMine(own.data || [])
     setLoading(false)
-  }, [courseFilter])
+  }, [courseFilter, limit])
 
   useEffect(() => { loadPosts() }, [loadPosts])
   // Reset the two-step delete confirmation whenever the post menu closes.
@@ -137,22 +148,19 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
     return () => window.removeEventListener('keydown', onKey)
   }, [lightbox])
 
-  // Deep link: if URL has #post-xxx, scroll to it and highlight ONCE per mount. Guarded by a
-  // ref so realtime refreshes (any like/comment) can't keep yanking the reader back to it.
+  // Post link: scroll to the post and highlight it ONCE per mount. Guarded by a ref so realtime
+  // refreshes (any like/comment) can't keep yanking the reader back to it.
   useEffect(() => {
-    if (loading || deepLinked.current) return
-    const hash = window.location.hash
-    if (!hash.startsWith('#post-')) return
-    const el = document.getElementById(hash.slice(1))
+    if (loading || deepLinked.current || !wanted.current) return
+    const el = document.getElementById(`post-${wanted.current}`)
     if (!el) return
     deepLinked.current = true
     el.scrollIntoView({ behavior: 'smooth', block: 'center' })
     el.style.transition = 'box-shadow 0.3s'
     el.style.boxShadow = '0 0 0 2px var(--accent)'
     history.replaceState(null, '', window.location.pathname)  // don't re-jump on a later refresh
-    const t = setTimeout(() => { el.style.boxShadow = '' }, 2000)
-    return () => clearTimeout(t)
-  }, [loading, posts])
+    setTimeout(() => { el.style.boxShadow = '' }, 2000)
+  }, [loading, posts, mine])
 
   // Realtime subscription
   useEffect(() => {
@@ -163,6 +171,19 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
       .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, loadPosts)
       .subscribe()
     return () => { channel.unsubscribe() }
+  }, [loadPosts])
+
+  // A phone that slept missed the live events: catch up. And a notification can ask for a post while this page is open.
+  useEffect(() => {
+    const back = () => { if (document.visibilityState === 'visible') void loadPosts() }
+    const show = (e: Event) => {
+      const id = (e as CustomEvent).detail
+      if (id === 'review') return                             // the review list listens for itself
+      wanted.current = id; deepLinked.current = false
+      void loadPosts()
+    }
+    document.addEventListener('visibilitychange', back); window.addEventListener('online', back); window.addEventListener('aiu-open-post', show)
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back); window.removeEventListener('aiu-open-post', show) }
   }, [loadPosts])
 
   // Handle picking an image (with basic validation)
@@ -227,58 +248,53 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
     }
 
     setPosting(true)
+    const uploaded: Record<string, string[]> = { 'post-images': [], 'post-files': [] }
+    const upload = async (bucket: string, file: File, name: string, contentType: string) => {
+      const path = `${user.id}/${crypto.randomUUID()}${name}`
+      const { error } = await supabase.storage.from(bucket).upload(path, file, { contentType })
+      if (error) throw new Error(/row-level security|unauthorized/i.test(error.message)
+        ? 'You have uploaded a lot today. Please try again tomorrow.'
+        : 'Could not upload the file. Check your connection and try again.')
+      uploaded[bucket].push(path)
+      return supabase.storage.from(bucket).getPublicUrl(path).data.publicUrl
+    }
     try {
+      setUploading(!!imageFile || pdfFiles.length > 0)
       let imageUrl: string | null = null
       const fileItems: { name: string; url: string }[] = []
-
-      // Upload image (if any)
       if (imageFile) {
-        setUploading(true)
-        const ext = imageFile.name.split('.').pop()
-        const path = `${user.id}/${Date.now()}.${ext}`
-        const { error: upErr } = await supabase
-          .storage.from('post-images')
-          .upload(path, imageFile)
-        if (upErr) throw upErr
-        const { data: pub } = supabase.storage.from('post-images').getPublicUrl(path)
-        imageUrl = pub.publicUrl
+        const ext = (imageFile.type.split('/')[1] || 'jpg').replace(/[^a-z0-9]/gi, '')
+        imageUrl = await upload('post-images', imageFile, `.${ext}`, imageFile.type)
       }
-
-      // Upload each PDF (if any)
-      if (pdfFiles.length > 0) {
-        setUploading(true)
-        for (const pdf of pdfFiles) {
-          const safeName = pdf.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-          const path = `${user.id}/${Date.now()}-${Math.random().toString(36).slice(2,7)}-${safeName}`
-          const { error: fErr } = await supabase
-            .storage.from('post-files')
-            .upload(path, pdf)
-          if (fErr) throw fErr
-          const { data: pub } = supabase.storage.from('post-files').getPublicUrl(path)
-          fileItems.push({ name: pdf.name, url: pub.publicUrl })
-        }
+      for (const pdf of pdfFiles) {
+        const safeName = pdf.name.replace(/[^a-zA-Z0-9.-]/g, '-').slice(-80)
+        fileItems.push({ name: pdf.name.slice(-200), url: await upload('post-files', pdf, `-${safeName}`, 'application/pdf') })
       }
       setUploading(false)
 
-      const { error } = await supabase.from('posts').insert({
+      const { data: saved, error } = await supabase.from('posts').insert({
         user_id: user.id,
         content: newPost.trim(),
         course_tag: courseFilter || courseTag || null,
         image_url: imageUrl,
         file_urls: fileItems,
         video_url: finalVideoUrl,
-      })
-      if (error) throw error
+      }).select('status').single()
+      // P0001 = a sentence written for people (post_guard). Anything else is technical.
+      if (error) throw new Error(error.code === 'P0001' ? error.message : 'Could not post. Please try again.')
 
       setNewPost('')
       setCourseTag(courseFilter || '')
-      setImageFile(null)
-      setImagePreview(null)
+      handleImagePick(null)
       setPdfFiles([])
       setVideoUrl('')
       setShowVideoInput(false)
-      toast.success('Posted!')
+      if (saved?.status === 'pending') toast.success('Sent to the admins. We will tell you when it is approved.', { duration: 6000 })
+      else toast.success('Posted!')
+      loadPosts()
     } catch (err: any) {
+      // Nothing was posted, so do not leave its files behind.
+      for (const [bucket, paths] of Object.entries(uploaded)) if (paths.length) void supabase.storage.from(bucket).remove(paths)
       toast.error(err.message || 'Could not post. Please try again.')
     } finally {
       setPosting(false)
@@ -288,11 +304,10 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
 
   const toggleLike = async (postId: string, liked: boolean) => {
     if (!user) { toast.error('Please login'); return }
-    if (liked) {
-      await supabase.from('post_likes').delete().match({ post_id: postId, user_id: user.id })
-    } else {
-      await supabase.from('post_likes').insert({ post_id: postId, user_id: user.id })
-    }
+    const { error } = liked
+      ? await supabase.from('post_likes').delete().match({ post_id: postId, user_id: user.id })
+      : await supabase.from('post_likes').insert({ post_id: postId, user_id: user.id })
+    if (error && error.code !== '23505') toast.error('Could not save your like. Please try again.')   // 23505 = tapped twice: it is saved
     loadPosts()
   }
 
@@ -314,10 +329,11 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
     loadPosts()
   }
 
-  const deletePost = async (postId: string) => {
+  const deletePost = async (post: any) => {
     setMenuOpen(null)
-    const { error } = await supabase.from('posts').delete().eq('id', postId)
+    const { error } = await supabase.from('posts').delete().eq('id', post.id)
     if (error) { toast.error('Could not delete the post.'); return }
+    for (const [bucket, paths] of Object.entries(storedFiles(post))) if (paths.length) void supabase.storage.from(bucket).remove(paths)
     toast.success('Post deleted.')
     loadPosts()
   }
@@ -329,14 +345,16 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
   }
 
   const saveEdit = async (postId: string) => {
-    const { error } = await supabase
+    const { data, error } = await supabase
       .from('posts')
       .update({ content: editText.trim() })
       .eq('id', postId)
-    if (error) { toast.error('Could not save changes.'); return }
+      .select('status').single()
+    if (error) { toast.error(error.code === 'P0001' ? error.message : 'Could not save changes.'); return }
     setEditingPost(null)
     setEditText('')
-    toast.success('Post updated.')
+    if (data?.status === 'pending') toast.success('Saved. The admins will check it again.', { duration: 6000 })
+    else toast.success('Post updated.')
     loadPosts()
   }
 
@@ -356,18 +374,33 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
     loadPosts()
   }
 
-  // Friendly label + color for a user's role
-  const roleBadge = (role?: string): { label: string; color: string } | null => {
-    switch (role) {
-      case 'owner':  return { label: 'Owner', color: '#f59e0b' }
-      case 'admin':  return { label: 'Admin', color: '#6366f1' }
-      case 'doctor': return { label: 'Doctor', color: '#10b981' }
-      case 'master': return { label: 'Master', color: '#8b5cf6' }
-      case 'guider': return { label: 'Guider', color: '#06b6d4' }
-      case 'student':return { label: 'Student', color: 'var(--t3)' }
-      default: return null
-    }
-  }
+  // A student's edit is read again before others see it.
+  const editBox = (post: any) => (
+    <div style={{ marginBottom:14 }}>
+      <textarea
+        value={editText}
+        onChange={e => setEditText(e.target.value)}
+        rows={3}
+        maxLength={5000}
+        dir="auto"
+        aria-label="Edit post"
+        style={{
+          width:'100%', background:'var(--s3)', border:'1px solid var(--accent)',
+          borderRadius:10, padding:'10px 14px', color:'var(--t)',
+          fontSize:15, fontFamily:'var(--font)', resize:'none', outline:'none',
+          boxSizing:'border-box',
+        }}
+      />
+      {!postsFreely(post.course_tag || '') && <p style={{ fontSize:12.5, color:'var(--t3)', marginTop:6 }}>An admin checks the new text before others see the post again.</p>}
+      <div style={{ display:'flex', gap:8, marginTop:8 }}>
+        <button
+          onClick={() => saveEdit(post.id)}
+          style={{ ...smallBtn, background:'var(--accent)', color:'white', border:'none' }}
+        ><Check size={14} /> Save</button>
+        <button onClick={() => { setEditingPost(null); setEditText('') }} style={smallBtn}>Cancel</button>
+      </div>
+    </div>
+  )
 
   const handleLogout = async () => { await supabase.auth.signOut(); toast.success('Logged out'); router.push('/'); router.refresh() }
   const navUser = (!authLoading && userId)
@@ -391,7 +424,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
           <p style={{ color:'var(--t2)', marginTop:8 }}>
             {courseFilter
               ? 'Posts, resources, and discussion for this course.'
-              : 'General announcements and discussion. Pick a course below for its own feed.'}
+              : 'News, questions and discussion. Everybody can post. Pick a course below for its own feed.'}
           </p>
         </div>
 
@@ -456,8 +489,9 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
           )}
         </div>
 
-        {/* New post — only staff (owner/admin/doctor) can post */}
-        {canPost ? (
+        {isAdmin && <PostReview course={courseFilter} onImage={setLightbox} onDone={loadPosts} />}
+
+        {/* New post — open to everybody; student posts wait for an admin */}
         <div className="anim-2" style={{
           background:'var(--s2)', border:'1px solid var(--br)',
           borderRadius:16, padding:20, marginBottom:28,
@@ -465,9 +499,12 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
           <textarea
             value={newPost}
             onChange={e => setNewPost(e.target.value)}
-            placeholder={user ? "Share an announcement with your students..." : "Login to post..."}
+            placeholder={!user ? 'Login to post...' : free ? 'Share an announcement with your students...' : courseFilter ? `Ask or share something about ${courseFilter}...` : 'Share something with everyone...'}
             disabled={!user}
             rows={3}
+            maxLength={5000}
+            dir="auto"
+            aria-label="New post"
             style={{
               width:'100%', background:'var(--s3)', border:'1px solid var(--br)',
               borderRadius:10, padding:'12px 14px', color:'var(--t)',
@@ -575,7 +612,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
               >
                 <Video size={15} />
               </button>
-              {!courseFilter && (
+              {!courseFilter && tagCs.length + tagReqs.length > 0 && (
                 <>
                   {['', ...tagCs].map(slug => (
                     <button key={slug} onClick={() => setCourseTag(slug)} style={tagBtn(courseTag === slug, slug)}>
@@ -607,31 +644,66 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
 
             <button
               onClick={submitPost}
-              disabled={(!newPost.trim() && !imageFile && pdfFiles.length === 0 && !videoUrl.trim()) || posting || !user}
+              disabled={!ready || posting}
               style={{
                 display:'flex', alignItems:'center', gap:7,
                 padding:'8px 18px', borderRadius:10,
-                background: (newPost.trim() || imageFile || pdfFiles.length || videoUrl.trim()) && user ? 'linear-gradient(135deg, var(--accent), var(--accent-2))' : 'var(--s3)',
-                color: (newPost.trim() || imageFile || pdfFiles.length || videoUrl.trim()) && user ? 'white' : 'var(--t3)',
+                background: ready ? 'linear-gradient(135deg, var(--accent), var(--accent-2))' : 'var(--s3)',
+                color: ready ? 'white' : 'var(--t3)',
                 border:'none', fontSize:13, fontWeight:700,
-                cursor: (newPost.trim() || imageFile || pdfFiles.length || videoUrl.trim()) && user ? 'pointer' : 'not-allowed',
+                cursor: ready ? 'pointer' : 'not-allowed',
                 fontFamily:'var(--font)',
               }}
             >
               {posting ? <Loader2 size={14} /> : <Send size={14} />}
-              {uploading ? 'Uploading...' : posting ? 'Posting...' : 'Post'}
+              {uploading ? 'Uploading...' : posting ? 'Posting...' : authLoading || free ? 'Post' : 'Send for approval'}
             </button>
           </div>
+          {!authLoading && user && !free && (
+            <p style={{ display:'flex', alignItems:'flex-start', gap:7, marginTop:12, fontSize:12.5, color:'var(--t3)', lineHeight:1.5 }}>
+              <Hourglass size={13} style={{ flexShrink:0, marginTop:2.5 }} /> An admin reads your post first. Once it is approved, everyone here can see it and share it outside the site.
+            </p>
+          )}
         </div>
-        ) : (
-          <div className="anim-2" style={{
-            background:'var(--s2)', border:'1px solid var(--br)',
-            borderRadius:16, padding:'16px 20px', marginBottom:28,
-            color:'var(--t3)', fontSize:13.5, textAlign:'center',
-          }}>
-            {myCourses.length > 0
-              ? `You can post in your course community (${myCourses.join(', ')}). Open it from the tabs above.`
-              : 'Only instructors can post here. You can read, like, and comment on posts below.'}
+
+        {/* My posts that nobody else can see yet */}
+        {mine.length > 0 && (
+          <div style={{ display:'flex', flexDirection:'column', gap:16, marginBottom:16 }}>
+            {mine.map(post => {
+              const waiting = post.status === 'pending'
+              const tone = waiting ? '#f59e0b' : '#ef4444'
+              return (
+                <div key={post.id} id={`post-${post.id}`} style={{ background:'var(--s2)', border:`1px dashed ${tone}88`, borderRadius:16, padding:20 }}>
+                  <div style={{ display:'flex', alignItems:'center', gap:8, color:tone, fontSize:13, fontWeight:700, marginBottom:10 }}>
+                    {waiting ? <Hourglass size={15} /> : <CircleSlash size={15} />}
+                    {waiting ? 'Waiting for approval' : 'Not approved'}
+                    <span style={{ color:'var(--t3)', fontWeight:400, fontSize:12.5 }}>· only you and the admins see this</span>
+                  </div>
+                  {!waiting && (
+                    <p style={{ fontSize:13.5, color:'var(--t2)', lineHeight:1.6, marginBottom:12 }}>
+                      {post.review_note ? <>Reason: <span dir="auto">{post.review_note}</span>. </> : null}Change the text to send it again, or delete it.
+                    </p>
+                  )}
+                  {editingPost === post.id ? editBox(post) : post.content && (
+                    <p dir="auto" style={{ fontSize:15, color:'var(--t)', lineHeight:1.6, marginBottom:14, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}><Linkify text={post.content} /></p>
+                  )}
+                  <PostMedia post={post} onImage={setLightbox} />
+                  {editingPost !== post.id && (
+                    <div style={{ display:'flex', gap:8 }}>
+                      <button onClick={() => startEdit(post.id, post.content || '')} style={smallBtn}><Pencil size={14} /> Edit</button>
+                      {confirmDelPost === post.id ? (
+                        <>
+                          <button onClick={() => { setConfirmDelPost(null); deletePost(post) }} style={{ ...smallBtn, background:'var(--accent-red, #ef4444)', color:'white' }}>Delete</button>
+                          <button onClick={() => setConfirmDelPost(null)} style={smallBtn}>Cancel</button>
+                        </>
+                      ) : (
+                        <button onClick={() => setConfirmDelPost(post.id)} style={{ ...smallBtn, color:'var(--accent-red)' }}><Trash2 size={14} /> Delete</button>
+                      )}
+                    </div>
+                  )}
+                </div>
+              )
+            })}
           </div>
         )}
 
@@ -661,7 +733,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
         ) : posts.length === 0 ? (
           <div style={{ textAlign:'center', padding:60, color:'var(--t3)' }}>
             <div style={{ fontSize:36, marginBottom:12 }}>💬</div>
-            <p>{canPost ? 'No posts yet — be the first to share something!' : 'Nothing here yet. Your instructor’s announcements and resources will appear here.'}</p>
+            <p>No posts yet — be the first to share something!</p>
           </div>
         ) : (
           <div style={{ display:'flex', flexDirection:'column', gap:16 }}>
@@ -669,7 +741,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
               const liked = post.post_likes?.some((l: any) => l.user_id === user?.id)
               const likeCount = post.post_likes?.length || 0
               const course = post.course_tag ? COURSES[post.course_tag] : null
-              const relTime = timeAgo(post.created_at)
+              const relTime = timeAgo(post.published_at || post.created_at)
 
               return (
                 <div key={post.id} id={`post-${post.id}`} style={{
@@ -679,18 +751,8 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                 }}>
                   {/* Author */}
                   <div style={{ display:'flex', alignItems:'flex-start', gap:12, marginBottom:12 }}>
-                    <Link href={`/profile/${post.user_id}`} style={{ flexShrink:0 }}>
-                    <div style={{
-                      width:44, height:44, borderRadius:'50%', overflow:'hidden',
-                      background:'linear-gradient(135deg, var(--accent), var(--accent-2))',
-                      display:'flex', alignItems:'center', justifyContent:'center',
-                      fontWeight:700, fontSize:16, color:'white', flexShrink:0, cursor:'pointer',
-                    }}>
-                      {post.profiles?.avatar_url
-                        ? <img src={post.profiles.avatar_url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
-                        : (post.profiles?.full_name || 'U')[0].toUpperCase()
-                      }
-                    </div>
+                    <Link href={`/profile/${post.user_id}`} style={{ flexShrink:0, textDecoration:'none' }}>
+                      <PostAvatar name={post.profiles?.full_name} url={post.profiles?.avatar_url} />
                     </Link>
                     <div style={{ flex:1, minWidth:0 }}>
                       <div style={{ display:'flex', alignItems:'center', gap:8, flexWrap:'wrap' }}>
@@ -748,7 +810,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                             {confirmDelPost === post.id ? (
                               <div style={{ display:'flex', alignItems:'center', gap:6, padding:'6px 8px' }}>
                                 <button
-                                  onClick={() => { deletePost(post.id); setConfirmDelPost(null); setMenuOpen(null) }}
+                                  onClick={() => { deletePost(post); setConfirmDelPost(null); setMenuOpen(null) }}
                                   style={{ flex:1, padding:'7px 8px', borderRadius:7, background:'var(--accent-red, #ef4444)', border:'none', color:'white', cursor:'pointer', fontSize:12.5, fontWeight:700, fontFamily:'var(--font)' }}
                                 >Delete</button>
                                 <button
@@ -774,107 +836,15 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                   </div>
 
                   {/* Content (or edit box) */}
-                  {editingPost === post.id ? (
-                    <div style={{ marginBottom:14 }}>
-                      <textarea
-                        value={editText}
-                        onChange={e => setEditText(e.target.value)}
-                        rows={3}
-                        style={{
-                          width:'100%', background:'var(--s3)', border:'1px solid var(--accent)',
-                          borderRadius:10, padding:'10px 14px', color:'var(--t)',
-                          fontSize:15, fontFamily:'var(--font)', resize:'none', outline:'none',
-                          boxSizing:'border-box',
-                        }}
-                      />
-                      <div style={{ display:'flex', gap:8, marginTop:8 }}>
-                        <button
-                          onClick={() => saveEdit(post.id)}
-                          style={{
-                            display:'flex', alignItems:'center', gap:6, padding:'7px 14px',
-                            borderRadius:9, background:'var(--accent)', color:'white',
-                            border:'none', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'var(--font)',
-                          }}
-                        ><Check size={14} /> Save</button>
-                        <button
-                          onClick={() => { setEditingPost(null); setEditText('') }}
-                          style={{
-                            padding:'7px 14px', borderRadius:9, background:'var(--s3)',
-                            color:'var(--t2)', border:'1px solid var(--br)', fontSize:13,
-                            cursor:'pointer', fontFamily:'var(--font)',
-                          }}
-                        >Cancel</button>
-                      </div>
-                    </div>
-                  ) : (
+                  {editingPost === post.id ? editBox(post) : (
                     post.content && (
-                      <p style={{ fontSize:15, color:'var(--t)', lineHeight:1.6, marginBottom:14, whiteSpace:'pre-wrap' }}>
+                      <p dir="auto" style={{ fontSize:15, color:'var(--t)', lineHeight:1.6, marginBottom:14, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>
                         <Linkify text={post.content} />
                       </p>
                     )
                   )}
 
-                  {/* Image (if any) — contain (never crop away a slide/proof) + tap to view full size */}
-                  {post.image_url && (
-                    <img
-                      src={post.image_url}
-                      alt={`Image posted by ${post.profiles?.full_name || 'a user'}`}
-                      onClick={() => setLightbox(post.image_url)}
-                      style={{
-                        width:'100%', borderRadius:14, marginBottom:14,
-                        border:'1px solid var(--br)', maxHeight:480, objectFit:'contain',
-                        background:'var(--s1)', cursor:'zoom-in',
-                      }}
-                    />
-                  )}
-
-                  {/* PDF attachments */}
-                  {(() => {
-                    const files: { name: string; url: string }[] =
-                      Array.isArray(post.file_urls) && post.file_urls.length
-                        ? post.file_urls
-                        : post.file_url ? [{ name: 'PDF attachment', url: post.file_url }] : []
-                    return files.map((f, i) => (
-                      <a
-                        key={i}
-                        href={f.url}
-                        target="_blank"
-                        rel="noopener noreferrer"
-                        style={{
-                          display:'flex', alignItems:'center', gap:10, marginBottom:10,
-                          padding:'12px 14px', borderRadius:12, background:'var(--s3)',
-                          border:'1px solid var(--br)', textDecoration:'none', color:'var(--t)',
-                        }}
-                      >
-                        <FileText size={20} style={{ color:'var(--accent)', flexShrink:0 }} />
-                        <span style={{ fontSize:13.5, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>
-                          {f.name}
-                        </span>
-                      </a>
-                    ))
-                  })()}
-
-                  {/* YouTube embed */}
-                  {post.video_url && (() => {
-                    // Extract the video id for an embed
-                    const m = post.video_url.match(/(?:youtu\.be\/|v=)([\w-]{11})/)
-                    const id = m ? m[1] : null
-                    return id ? (
-                      <div style={{ position:'relative', paddingBottom:'56.25%', height:0, marginBottom:14, borderRadius:14, overflow:'hidden', border:'1px solid var(--br)' }}>
-                        <iframe
-                          src={`https://www.youtube.com/embed/${id}`}
-                          title="video"
-                          allowFullScreen
-                          style={{ position:'absolute', top:0, left:0, width:'100%', height:'100%', border:'none' }}
-                        />
-                      </div>
-                    ) : (
-                      <a href={post.video_url} target="_blank" rel="noopener noreferrer"
-                         style={{ display:'inline-block', marginBottom:14, color:'var(--accent)', fontSize:13.5 }}>
-                        Watch video
-                      </a>
-                    )
-                  })()}
+                  <PostMedia post={post} onImage={setLightbox} />
 
                   {/* Actions */}
                   <div style={{ display:'flex', gap:24, alignItems:'center', paddingTop:8, borderTop:'1px solid var(--br)' }}>
@@ -902,6 +872,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                       <MessageCircle size={17} />
                       {post.comments?.length || 0}
                     </button>
+                    <ShareButton id={post.id} author={post.profiles?.role === 'student' ? post.profiles.full_name?.trim().split(/\s+/)[0] : post.profiles?.full_name} text={post.content} />
                   </div>
 
                   {/* Comments section */}
@@ -973,7 +944,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                                     </div>
                                   )
                                 })()}
-                                <p style={{ fontSize:13.5, color:'var(--t2)', lineHeight:1.5, marginTop:2, whiteSpace:'pre-wrap' }}>
+                                <p dir="auto" style={{ fontSize:13.5, color:'var(--t2)', lineHeight:1.5, marginTop:2, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}>
                                   <Linkify text={c.content} />
                                 </p>
                                 <div style={{ display:'flex', alignItems:'center', gap:16, marginTop:5 }}>
@@ -1072,6 +1043,9 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                 </div>
               )
             })}
+            {hasMore && (
+              <button onClick={() => setLimit(l => l + PAGE)} style={{ ...smallBtn, alignSelf:'center', padding:'10px 20px' }}>Show older posts</button>
+            )}
           </div>
         )}
       </main>
@@ -1085,4 +1059,9 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
       {/* CommandPalette is rendered by SiteNav */}
     </>
   )
+}
+
+const smallBtn: React.CSSProperties = {
+  display:'flex', alignItems:'center', gap:6, padding:'7px 14px', borderRadius:9, background:'var(--s3)', color:'var(--t2)',
+  border:'1px solid var(--br)', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'var(--font)',
 }

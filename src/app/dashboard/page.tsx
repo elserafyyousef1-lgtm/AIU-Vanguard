@@ -12,6 +12,7 @@ import { AdminHub } from '@/components/dashboard/AdminHub'
 import { SpiderBuddy } from '@/components/mascot/SpiderBuddy'
 import { SpiderComposer } from '@/components/mascot/SpiderComposer'
 import { Spinner } from '@/components/ui/Spinner'
+import { saveAvatar } from '@/lib/avatar'
 import { createClient } from '@/lib/supabase/client'
 import { useUserStore } from '@/lib/store'
 import { Camera, Loader2 } from 'lucide-react'
@@ -81,14 +82,7 @@ export default function DashboardPage() {
     if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB.'); return }
     setUploadingAvatar(true)
     try {
-      const ext = file.name.split('.').pop()
-      const path = `${user.id}/avatar.${ext}`
-      const { error: upErr } = await supabase.storage.from('avatars').upload(path, file, { upsert: true })
-      if (upErr) throw upErr
-      const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path)
-      const url = `${pub.publicUrl}?t=${Date.now()}`
-      const { error: updErr } = await supabase.from('profiles').update({ avatar_url: url }).eq('id', user.id)
-      if (updErr) throw updErr
+      const url = await saveAvatar(user.id, file, (profile as any)?.avatar_url)
       setProfile((p: any) => ({ ...p, avatar_url: url }))
       toast.success('Profile photo updated.')
     } catch (e) { console.error('[dashboard] avatar upload failed', e); toast.error('Could not upload photo. Please try again.') }

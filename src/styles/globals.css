@@ -644,6 +644,8 @@ body {
   color: var(--t); text-align: start; text-decoration: none; font-family: var(--font); cursor: pointer; transition: border-color .15s, background .15s; }
 .upd-card:hover, .upd-card:focus-visible { border-color: var(--accent-br); background: var(--s3); }
 .upd-card b { display: block; font-size: 16px; line-height: 1.5; }
+.upd-main { margin-bottom: 12px; padding: 22px; border-color: var(--accent-br); background: var(--crimson-dim); }
+.upd-main b { font-size: 19px; }
 .upd-icon { width: 42px; height: 42px; flex-shrink: 0; border-radius: 12px; background: var(--crimson-dim); color: var(--accent-2); display: flex; align-items: center; justify-content: center; }
 .upd-text { display: block; margin-top: 5px; font-size: 14px; line-height: 1.8; color: var(--t2); }
 .upd-cta { display: inline-flex; align-items: center; gap: 6px; margin-top: 10px; font-size: 13.5px; font-weight: 700; color: var(--accent-2); }

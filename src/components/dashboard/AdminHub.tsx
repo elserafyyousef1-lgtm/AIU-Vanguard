@@ -15,7 +15,7 @@ import { StatSkeleton } from './DoctorHub'
 
 export function AdminHub() {
   const supabase = createClient()
-  const [stats, setStats] = useState({ students: 0, doctors: 0, courses: 0, pending: 0 })
+  const [stats, setStats] = useState({ students: 0, doctors: 0, courses: 0, pending: 0, posts: 0 })
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [modal, setModal] = useState<{ course: CourseRow | null } | null>(null)
   const [loading, setLoading] = useState(true)
@@ -23,7 +23,7 @@ export function AdminHub() {
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const [st, dr, cs, pd, list] = await Promise.all([
+    const [st, dr, cs, pd, list, po] = await Promise.all([
       supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'student'),
       supabase.from('profiles').select('id', { count: 'exact', head: true }).eq('role', 'doctor'),
       supabase.from('courses').select('id', { count: 'exact', head: true }),
@@ -31,12 +31,13 @@ export function AdminHub() {
       supabase.from('courses')
         .select('id, code, title, semester_id, description, requirements, instructor, credit_hours, color, icon, tags, has_ai, has_formulas, published')
         .order('semester_id').order('code'),
+      supabase.from('posts').select('id', { count: 'exact', head: true }).eq('status', 'pending'),
     ])
     // Supabase returns errors instead of throwing: unchecked, a dropped connection reads as "0 students, no courses".
-    const bad = [st, dr, cs, pd, list].some(r => r.error)
+    const bad = [st, dr, cs, pd, list, po].some(r => r.error)
     setFailed(bad)
     if (!bad) {
-      setStats({ students: st.count || 0, doctors: dr.count || 0, courses: cs.count || 0, pending: pd.count || 0 })
+      setStats({ students: st.count || 0, doctors: dr.count || 0, courses: cs.count || 0, pending: pd.count || 0, posts: po.count || 0 })
       setCourses((list.data as any) || [])
     }
     setLoading(false)
@@ -76,6 +77,16 @@ export function AdminHub() {
           </>
         )}
       </div>
+
+      {stats.posts > 0 && (
+        <Link href="/community#review" style={{ textDecoration: 'none' }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 13, padding: '14px 18px', marginBottom: 14, background: 'rgba(245,158,11,0.1)', border: '1px solid rgba(245,158,11,0.4)', borderRadius: 14 }}>
+            <Hourglass size={18} style={{ color: '#f59e0b', flexShrink: 0 }} />
+            <span style={{ flex: 1, fontWeight: 700, color: 'var(--t)', fontSize: 14.5 }}>{stats.posts === 1 ? 'A student post is waiting for approval' : `${stats.posts} student posts are waiting for approval`}</span>
+            <ArrowRight size={17} style={{ color: '#f59e0b', flexShrink: 0 }} />
+          </div>
+        </Link>
+      )}
 
       <Link href="/admin/people" style={{ textDecoration: 'none' }}>
         <div style={{

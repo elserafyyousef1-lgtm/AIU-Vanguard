@@ -2,12 +2,14 @@
 // src/app/settings/page.tsx — Account settings (name, nickname, contact info)
 import { useEffect, useState } from 'react'
 import { useRouter } from 'next/navigation'
+import type { UserIdentity } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import toast from 'react-hot-toast'
 import { Loader2, User, Phone, Mail, AtSign, Save, Bell, Volume2, Lock, Eye, EyeOff } from 'lucide-react'
 import { useUserStore } from '@/lib/store'
 import { InstallSetting } from '@/components/ui/InstallSetting'
+import { UniversitySetting } from '@/components/ui/UniversitySetting'
 
 export default function SettingsPage() {
   const router = useRouter()
@@ -23,12 +25,18 @@ export default function SettingsPage() {
   const [avatarUrl, setAvatarUrl] = useState<string | null>(null)
   const [semester, setSemester] = useState<number | null>(null)
   const [authEmail, setAuthEmail] = useState('')
-  const [googleLinked, setGoogleLinked] = useState(false)
+  // The ways to sign in to THIS account, as the sign-in service lists them.
+  const [identities, setIdentities] = useState<UserIdentity[]>([])
+  const google = identities.filter(i => i.provider === 'google')
+  const googleLinked = google.length > 0
+  const hasPassword = identities.some(i => i.provider === 'email')
+  const [dropping, setDropping] = useState<string | null>(null)   // the Google account being disconnected
+  const [dropPw, setDropPw] = useState('')
+  const [dropBusy, setDropBusy] = useState(false)
   const [linking, setLinking] = useState(false)
   const [googleNote, setGoogleNote] = useState('')
   const [contactFailed, setContactFailed] = useState(false)   // phone and email could not be read: do not save blanks over them
   // Change password (only for accounts that sign in with a password)
-  const [hasPassword, setHasPassword] = useState(false)
   const [curPw, setCurPw] = useState('')
   const [newPw, setNewPw] = useState('')
   const [newPw2, setNewPw2] = useState('')
@@ -42,9 +50,7 @@ export default function SettingsPage() {
       if (!user) { router.push('/login?redirect=/settings'); return }
       setUserId(user.id)
       setAuthEmail(user.email || '')
-      // Which login methods are attached to THIS account (so we can offer to link Google).
-      setGoogleLinked((user.identities || []).some((i: any) => i.provider === 'google'))
-      setHasPassword((user.identities || []).some((i: any) => i.provider === 'email'))
+      setIdentities(user.identities || [])
       const { data } = await supabase
         .from('profiles')
         .select('full_name, nickname, role, avatar_url, semester, settings')
@@ -98,7 +104,7 @@ export default function SettingsPage() {
     // Contact info is written to the locked user_private table via secure RPC.
     const { error: contactErr } = contactFailed ? { error: null } : await supabase.rpc('update_my_contact', { p_phone: ph, p_contact_email: em })
     setSaving(false)
-    if (error || contactErr) { toast.error('Could not save. Please try again.'); return }
+    if (error || contactErr) { toast.error(contactErr?.code === '42501' ? 'You were signed out. Sign in again to save.' : 'Could not save. Please try again.'); return }
     toast.success('Settings saved.')
   }
 
@@ -120,6 +126,35 @@ export default function SettingsPage() {
     // On success the browser redirects to Google, then back to /settings with Google linked.
   }
 
+  // Proves the person at the keyboard knows the password: an open session on a shared computer must
+  // not be enough to take the account. Says what is wrong and returns false when it does not match.
+  const passwordIsRight = async (password: string) => {
+    const { error } = await supabase.auth.signInWithPassword({ email: authEmail, password })
+    if (!error) return true
+    toast.error(error.status === 429 ? 'Too many tries. Wait a few minutes, then try again.'
+      : /invalid|credentials/i.test(error.message || '') ? 'The current password is wrong.'
+      : 'Could not check your current password. Please try again.')
+    return false
+  }
+
+  const disconnectGoogle = async (e: React.FormEvent, identity: UserIdentity) => {
+    e.preventDefault()
+    setDropBusy(true)
+    try {
+      // Asked first, so nobody who has forgotten the password removes their only other way in.
+      if (hasPassword && !await passwordIsRight(dropPw)) return
+      const { error } = await supabase.auth.unlinkIdentity(identity)
+      if (error) { toast.error('Google was not disconnected. Please try again.'); return }
+      setIdentities(list => list.filter(i => i.identity_id !== identity.identity_id))
+      setDropping(null)
+      toast.success('Google disconnected.')
+    } catch {
+      toast.error('Something went wrong. Please try again.')
+    } finally {
+      setDropPw(''); setDropBusy(false)
+    }
+  }
+
   const changePassword = async (e: React.FormEvent) => {
     e.preventDefault()
     if (newPw.length < 8) { toast.error('The new password must be at least 8 characters.'); return }
@@ -129,16 +164,9 @@ export default function SettingsPage() {
 
     setChangingPw(true)
     try {
-      // Supabase does not ask for the old password itself, so prove it with a sign-in first:
-      // an open session on a shared computer must not be enough to take the account.
-      const { error: curErr } = await supabase.auth.signInWithPassword({ email: authEmail, password: curPw })
-      if (curErr) {
-        toast.error(curErr.status === 429 ? 'Too many tries. Wait a few minutes, then try again.'
-          : /invalid|credentials/i.test(curErr.message || '') ? 'The current password is wrong.'
-          : 'Could not check your current password. Please try again.')
-        return
-      }
-      const { error } = await supabase.auth.updateUser({ password: newPw })
+      if (!await passwordIsRight(curPw)) return
+      // Sent along too: the server checks it itself once "Require current password" is on in Supabase.
+      const { error } = await supabase.auth.updateUser({ password: newPw, current_password: curPw })
       if (error) {
         toast.error(error.code === 'weak_password'
           ? 'That password is too easy to guess. Choose a stronger one.'
@@ -256,20 +284,46 @@ export default function SettingsPage() {
           <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--t)', marginBottom: 6 }}>Sign-in methods</h2>
           <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 16 }}>Connect Google to sign in with one tap — it stays the same account, with all your data.</p>
 
-          <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '12px 14px', borderRadius: 12, background: 'var(--s3)', border: '1px solid var(--br)' }}>
+          {/* One row for every connected Google, with its address: an address you do not know is somebody else's. */}
+          {(googleLinked ? google : [null]).map(g => (
+          <div key={g?.identity_id ?? 'none'} style={{ padding: '12px 14px', borderRadius: 12, background: 'var(--s3)', border: '1px solid var(--br)', marginBottom: 8 }}>
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
             <span style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--s2)', border: '1px solid var(--br)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0, fontSize: 15, fontWeight: 800, color: 'var(--t)' }}>G</span>
-            <div style={{ flex: 1, minWidth: 0 }}>
+            <div style={{ flex: 1, minWidth: 130 }}>
               <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--t)' }}>Google</div>
-              <div style={{ fontSize: 12, color: 'var(--t3)' }}>{googleLinked ? 'Connected — you can sign in with Google.' : 'Not connected yet.'}</div>
+              <div style={{ fontSize: 12, color: 'var(--t3)', overflowWrap: 'anywhere' }}>{g ? g.identity_data?.email || 'Connected' : 'Not connected yet.'}</div>
             </div>
-            {googleLinked ? (
+            {g ? (<>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-green)', flexShrink: 0 }}>✓ Connected</span>
-            ) : (
+              {identities.length > 1 && dropping !== g.identity_id && (
+                <button onClick={() => { setDropPw(''); setDropping(g.identity_id) }} disabled={dropBusy} style={{ padding: '7px 12px', borderRadius: 10, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)', flexShrink: 0 }}>Disconnect</button>
+              )}
+            </>) : (
               <button onClick={connectGoogle} disabled={linking} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: linking ? 'wait' : 'pointer', fontFamily: 'var(--font)', flexShrink: 0 }}>
                 {linking ? <Loader2 size={14} className="animate-spin" /> : null} Connect
               </button>
             )}
           </div>
+          {g && dropping === g.identity_id && (
+            <form onSubmit={e => disconnectGoogle(e, g)} style={{ marginTop: 12, paddingTop: 12, borderTop: '1px solid var(--br)' }}>
+              <p style={{ fontSize: 13, color: 'var(--t2)', lineHeight: 1.5, marginBottom: 10 }}>
+                This Google will not open your account any more.{hasPassword && ' Type your password first, so you are sure you can still sign in.'}
+              </p>
+              {hasPassword && <>
+                <input type="text" autoComplete="username" value={authEmail.replace(/@aiu\.edu\.eg$/i, '')} readOnly hidden />
+                <input type="password" autoComplete="current-password" aria-label="Your password" placeholder="Your password" required autoFocus value={dropPw} onChange={e => setDropPw(e.target.value)}
+                  style={{ width: '100%', boxSizing: 'border-box', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 10, padding: '10px 12px', color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)', outline: 'none', marginBottom: 10 }} />
+              </>}
+              <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
+                <button type="submit" disabled={dropBusy} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: dropBusy ? 'wait' : 'pointer', fontFamily: 'var(--font)' }}>
+                  {dropBusy && <Loader2 size={14} className="animate-spin" />} Disconnect
+                </button>
+                <button type="button" disabled={dropBusy} onClick={() => { setDropPw(''); setDropping(null) }} style={{ padding: '9px 14px', borderRadius: 10, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }}>Cancel</button>
+              </div>
+            </form>
+          )}
+          </div>
+          ))}
 
           {googleNote && <p role="alert" style={{ fontSize: 13, color: '#f59e0b', marginTop: 12, lineHeight: 1.6 }}>{googleNote}</p>}
           {!googleLinked && authEmail.toLowerCase().endsWith('@aiu.edu.eg') && /@(gmail|googlemail)\.com$/i.test(contactEmail.trim()) && (
@@ -327,7 +381,8 @@ export default function SettingsPage() {
           </section>
         )}
 
-        <div style={{ marginTop: 22 }}><InstallSetting /></div>
+        <div style={{ marginTop: 22 }}><UniversitySetting /></div>
+        <InstallSetting />
       </main>
     </div>
   )

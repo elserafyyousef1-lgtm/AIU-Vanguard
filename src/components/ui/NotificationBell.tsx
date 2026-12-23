@@ -11,10 +11,11 @@ import { useRouter } from 'next/navigation'
 import { createPortal } from 'react-dom'
 import { createClient } from '@/lib/supabase/client'
 import { Z } from '@/lib/z'
-import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles } from 'lucide-react'
+import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles, Hourglass, ShieldAlert } from 'lucide-react'
 import { playOpeningVoice } from '@/lib/sound'
 import { UPDATE } from '@/lib/data/updates'
 import { useUserStore } from '@/lib/store'
+import { useUniversityOpen } from '@/lib/university'
 import {
   type Notif, getNotifications, isBadgeSeen, markBadgeSeen, notificationsLoaded,
   subscribeNotifications, ensureNotifications, reloadNotifications, removeNotificationLocal,
@@ -24,6 +25,12 @@ import { Skeleton } from '@/components/ui/Skeleton'
 
 const AI_CREDIT_TEXT = 'رصيد الـ AI المدفوع خلص. الموقع شغال على المجاني لحد ما تشحن. دوس هنا للشحن.'
 
+const SECURITY_TEXT = (meta?: string | null) => meta === 'ai_cap'
+  ? 'The paid AI answered 800 questions today, far more than usual, so the free AI answers until tomorrow. Tap to check your usage.'
+  : meta?.startsWith('google:')
+  ? `The Google account ${meta.slice(7)} can now sign in to your account. Not yours? Disconnect it in Settings.`
+  : 'Your password was changed. If that was not you, tell Yousef Elserafy, the site owner, now.'
+
 const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
   ? 'إيميلات الموقع واقفة: Brevo قافل على عناوين السيرفر. دوس هنا واقفل خاصية حظر العناوين.'
   : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
@@ -31,7 +38,7 @@ const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
 // Notices from the system itself: Arabic, no person's name in front.
 const isNotice = (n: Notif) => n.meta === 'ai_credit' || n.type === 'email_down' || n.type === 'system_update'
 // News with nobody behind it: the sentence stands alone.
-const noName = (n: Notif) => isNotice(n) || ['welcome', 'new_course', 'new_semester'].includes(n.type)
+const noName = (n: Notif) => isNotice(n) || ['welcome', 'new_course', 'new_semester', 'post_approved', 'post_rejected', 'security'].includes(n.type)
   || (!n.actor_id && ['course_assigned', 'role_changed', 'promotion'].includes(n.type))
 const cap = (s?: string | null) => (s ? s[0].toUpperCase() + s.slice(1) : '')
 
@@ -41,7 +48,12 @@ const typeText = (t: string, meta?: string | null, hasActor = true) => {
     case 'comment': return 'commented on your post'
     case 'reply': return 'replied to your comment'
     case 'message': return meta === 'ai_credit' ? AI_CREDIT_TEXT : 'sent you a message'
-    case 'post': return 'shared a new post'
+    case 'post': case 'student_post': return 'shared a new post'
+    case 'post_pending': return 'wants to post in the community. Read it and approve it.'
+    case 'university_mismatch': return `connected the university account ${meta || ''}, but that number does not match the student IDs here. Search for it in People.`
+    case 'post_approved': return 'Your post was approved. Everyone can see it now 🎉'
+    case 'security': return SECURITY_TEXT(meta)
+    case 'post_rejected': return `Your post was not approved${meta ? `: ${meta}` : '.'}`
     case 'promotion': return `${hasActor ? 'promoted you to' : 'You are now'} ${meta ? cap(meta) : 'a new role'} 🎉`
     case 'role_changed': return `${hasActor ? 'changed your role to' : 'Your role is now'} ${cap(meta) || 'Student'}`
     case 'new_course': return `New course open for enrollment: ${meta || ''}`
@@ -72,7 +84,11 @@ const typeIcon = (t: string) => {
     case 'reply': return <CornerUpLeft size={13} color="var(--accent)" />
     case 'message': return <Mail size={13} color="#10b981" />
     case 'email_down': return <Mail size={13} color="#ef4444" />
-    case 'post': return <Megaphone size={13} color="var(--accent)" />
+    case 'post': case 'student_post': return <Megaphone size={13} color="var(--accent)" />
+    case 'post_pending': case 'university_mismatch': return <Hourglass size={13} color="#f59e0b" />
+    case 'security': return <ShieldAlert size={13} color="#f59e0b" />
+    case 'post_approved': return <Megaphone size={13} color="#10b981" />
+    case 'post_rejected': return <Megaphone size={13} color="#ef4444" />
     case 'promotion': return <Award size={13} color="#f59e0b" />
     case 'role_changed': return <UserCog size={13} color="var(--accent)" />
     case 'new_course': return <BookOpen size={13} color="#10b981" />
@@ -126,6 +142,7 @@ export function NotificationBell() {
   const items = getNotifications()
   const unreadItems = items.filter(n => !n.read_at).length
   const badge = isBadgeSeen() ? 0 : unreadItems
+  const university = useUniversityOpen(open && items.some(n => n.type === 'system_update'))
 
   useEffect(() => {
     const unsub = subscribeNotifications((event) => {
@@ -183,6 +200,11 @@ export function NotificationBell() {
     }
     setOpen(false)
     const reload = () => { void reloadNotifications() }
+    // Already on that feed: a new #… does not reload the page, so ask it to show the post.
+    const feed = (path: string, what: string) => {
+      if (location.pathname.toLowerCase() === path.toLowerCase()) window.dispatchEvent(new CustomEvent('aiu-open-post', { detail: what }))
+      else router.push(`${path}#${what === 'review' ? what : `post-${what}`}`)
+    }
     // deep link to the source
     if (n.type === 'teach_request') { router.push('/admin'); reload(); return }
     if (['teach_approved','teach_rejected','course_assigned','enroll_removed','enroll_moved','enroll_updated','profile_updated','promotion','role_changed'].includes(n.type)) {
@@ -199,6 +221,13 @@ export function NotificationBell() {
       reload(); return
     }
     if (n.type === 'welcome') { router.push('/dashboard'); reload(); return }
+    if (n.type === 'university_mismatch') { router.push('/admin/people'); reload(); return }
+    if (n.type === 'security') {
+      if (n.meta === 'ai_cap') window.open('https://platform.claude.com/usage', '_blank', 'noopener')
+      else router.push('/settings')
+      reload(); return
+    }
+    if (n.type === 'post_pending') { feed('/community', 'review'); reload(); return }
     if (n.type === 'system_update') { router.push('/updates'); reload(); return }
     if (n.type === 'new_course') { const code = (n.meta || '').split(':')[0].trim().toLowerCase(); router.push(code ? `/courses/${code}` : '/courses'); reload(); return }
     if (n.type === 'spider_reply') { window.dispatchEvent(new Event('aiu-open-spider')); if (location.pathname !== '/dashboard') router.push('/dashboard#spider'); reload(); return }
@@ -212,7 +241,7 @@ export function NotificationBell() {
     }
     else if (n.post_id) {
       const course = n.post?.course_tag
-      router.push(course ? `/community/${course}#post-${n.post_id}` : `/community#post-${n.post_id}`)
+      feed(course ? `/community/${course}` : '/community', n.post_id)
     }
     else router.push('/community')
     reload()
@@ -322,6 +351,7 @@ export function NotificationBell() {
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, color: 'var(--t)', lineHeight: 1.4 }}>
                   {n.type === 'system_update' && <b dir="rtl" style={{ display: 'block' }}>{UPDATE.title}</b>}
+                  {n.type === 'system_update' && university && <b dir="rtl" style={{ display: 'block', color: 'var(--accent-2)' }}>{UPDATE.university.notice}</b>}
                   {!noName(n) && (
                     <><span style={{ fontWeight: 700 }}>{n.actor?.full_name || 'Someone'}</span>{' '}</>
                   )}

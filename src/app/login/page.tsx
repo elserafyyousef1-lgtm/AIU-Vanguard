@@ -17,6 +17,7 @@ function LoginForm() {
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [loading, setLoading] = useState(false)
   const [showPass, setShowPass] = useState(false)
+  const [forgot, setForgot] = useState(false)
 
   const [form, setForm] = useState({
     studentId: '',
@@ -37,6 +38,11 @@ function LoginForm() {
         const id = form.studentId.trim()
         if (!/^\d{8}$/.test(id)) {
           toast.error(' The student ID must be 8 digits.')
+          setLoading(false)
+          return
+        }
+        if (form.password.length < 8) {
+          toast.error('The password must be at least 8 characters.')
           setLoading(false)
           return
         }
@@ -64,7 +70,7 @@ function LoginForm() {
           if (msg.includes('already') || msg.includes('registered') || msg.includes('exists')) {
             toast.error(' This ID is already registered. Try logging in instead.')
           } else if (msg.includes('password')) {
-            toast.error('  Password must be at least 6 characters.')
+            toast.error('That password is too easy to guess. Use at least 8 characters.')
           } else if (msg.includes('database error')) {
             // The ID is unique in the database, so an ID already claimed by a Google account ends here.
             toast.error('This ID may already be linked to an account. Try Continue with Google, or contact an admin.')
@@ -245,9 +251,10 @@ function LoginForm() {
                 type={showPass ? 'text' : 'password'}
                 value={form.password}
                 onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
-                placeholder={mode === 'register' ? 'Min 6 characters' : 'Your password'}
+                placeholder={mode === 'register' ? 'At least 8 characters' : 'Your password'}
                 required
-                minLength={6}
+                minLength={mode === 'register' ? 8 : undefined}   // older passwords may be shorter
+                autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 style={{
                   width:'100%', padding:'10px 40px 10px 14px', borderRadius:10,
                   background:'var(--s3)', border:'1px solid var(--br)',
@@ -289,11 +296,20 @@ function LoginForm() {
              mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
 
-          {/* No reset e-mail exists, so say what really works. */}
+          {/* No reset e-mail exists (nobody proved the @aiu.edu.eg address), so say what really works. */}
           {mode === 'login' && (
-            <p style={{ textAlign:'center', fontSize:12, color:'var(--t3)', lineHeight:1.5 }}>
-              Forgot your password? Contact an admin, or continue with Google if you already linked it to this account.
-            </p>
+            <button type="button" onClick={() => setForgot(f => !f)} aria-expanded={forgot} style={{
+              background:'none', border:'none', color:'var(--t2)', fontSize:13, fontWeight:600,
+              fontFamily:'var(--font)', cursor:'pointer', padding:4, textDecoration:'underline', textUnderlineOffset:3,
+            }}>Forgot your password?</button>
+          )}
+          {mode === 'login' && forgot && (
+            <div style={{ padding:'14px 16px', borderRadius:12, background:'var(--s3)', border:'1px solid var(--br)', fontSize:13, color:'var(--t2)', lineHeight:1.6, display:'grid', gap:10 }}>
+              <p><b style={{ color:'var(--t)' }}>Connected Google before?</b> Press “Continue with Google” below.</p>
+              <p><b style={{ color:'var(--t)' }}>Still signed in on another device?</b> Open Settings there and connect Google, then use it here.</p>
+              <p><b style={{ color:'var(--t)' }}>Neither?</b> Show your university card to Yousef Elserafy, the site owner, and you get a link to choose a new password.</p>
+              <p style={{ color:'#f59e0b' }}>Never connected Google? Do not press it: it opens a new, empty account.</p>
+            </div>
           )}
         </form>
 
