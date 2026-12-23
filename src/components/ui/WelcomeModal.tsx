@@ -91,7 +91,7 @@ export function WelcomeModal() {
 
         {/* CTAs */}
         <div style={{ display: 'flex', gap: 10 }}>
-          <Link href="/semesters/4" onClick={close} className="btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
+          <Link href="/courses" onClick={close} className="btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
             Start exploring →
           </Link>
           <button onClick={close} className="btn-subtle">Maybe later</button>

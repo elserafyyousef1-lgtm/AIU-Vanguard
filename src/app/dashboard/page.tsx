@@ -9,8 +9,11 @@ import { DoctorHub } from '@/components/dashboard/DoctorHub'
 import { MasterHub } from '@/components/dashboard/MasterHub'
 import { GuiderHub } from '@/components/dashboard/GuiderHub'
 import { AdminHub } from '@/components/dashboard/AdminHub'
+import { SpiderBuddy } from '@/components/mascot/SpiderBuddy'
+import { SpiderComposer } from '@/components/mascot/SpiderComposer'
 import { Spinner } from '@/components/ui/Spinner'
 import { createClient } from '@/lib/supabase/client'
+import { useUserStore } from '@/lib/store'
 import { Camera, Loader2 } from 'lucide-react'
 import toast from 'react-hot-toast'
 import { useRouter } from 'next/navigation'
@@ -54,9 +57,12 @@ export default function DashboardPage() {
         .from('profiles')
         .select('id, full_name, role, avatar_url, semester, settings, created_at, updated_at, bio, rep_course, linkedin, bio_images, github, certificates, nickname')
         .eq('id', user.id).single()
-      const { data: contact } = await supabase.rpc('my_contact')
-      // Google signups have no university ID yet — collect it once before continuing.
-      if (!contact?.[0]?.student_id) { router.push('/onboarding'); return }
+      // This page does not use useAuth, and it is the first one after signing in: load the person's own switches.
+      if (profileData) useUserStore.getState().hydrateSettings((profileData as any).settings || {})
+      const { data: contact, error: contactErr } = await supabase.rpc('my_contact')
+      // Google signups have no university ID yet — collect it once before continuing. Students only (staff
+      // have no student ID), and never because the question itself failed on a bad connection.
+      if (!contactErr && !contact?.[0]?.student_id && ['student', 'rep'].includes((profileData as any)?.role)) { router.push('/onboarding'); return }
       setProfile({ ...(profileData as any), ...(contact?.[0] || {}) })
       setLoading(false)
     }
@@ -120,7 +126,7 @@ export default function DashboardPage() {
         isAdmin={isAdmin}
         onLogout={handleLogout}
       />
-      <main style={{ maxWidth: 1120, margin: '0 auto', padding: 'clamp(22px,4vw,40px)' }}>
+      <main style={{ maxWidth: 1120, margin: '0 auto', padding: 'clamp(22px,4vw,40px)', paddingBottom: 110 }}>
         {/* Header */}
         <div className="anim-1" style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 34, flexWrap: 'wrap' }}>
           <label style={{ position: 'relative', cursor: 'pointer', flexShrink: 0 }} title="Change photo">
@@ -164,6 +170,8 @@ export default function DashboardPage() {
         {role === 'guider' && <GuiderHub />}
         {(role === 'owner' || role === 'admin') && <AdminHub />}
       </main>
+      {/* The spider: everybody has one; the owner's and admins' takes the messages that the others say. */}
+      {isAdmin ? <SpiderComposer userId={user.id} /> : <SpiderBuddy userId={user.id} joinedAt={profile?.created_at} />}
     </>
   )
 }

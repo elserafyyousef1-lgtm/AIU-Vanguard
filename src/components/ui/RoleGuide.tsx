@@ -73,12 +73,11 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
     can: [
       'Read, like, comment and reply in all communities',
       'Enroll in courses (editable for 24 hours)',
-      'Message doctors, masters, guiders and admins',
+      'Message anyone: other students, TAs, doctors and admins',
       'Customize your profile (photos, bio, links, certificates)',
     ],
     cant: [
       'Post in any community',
-      'Message other students',
       'Cancel an enrollment after 24 hours (ask the course master)',
     ],
   },

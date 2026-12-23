@@ -44,6 +44,13 @@ export function VanguardAI() {
     setPicker(true)
   }
 
+  // Other places (the /updates page) can ask for the AI to open.
+  useEffect(() => {
+    const h = () => { if (!aiOpen) void launch() }
+    window.addEventListener('aiu-open-ai', h)
+    return () => window.removeEventListener('aiu-open-ai', h)
+  })
+
   // ESC closes the picker
   useEffect(() => {
     if (!picker) return

@@ -15,18 +15,20 @@ interface UserState {
   hydrateSettings: (s: Partial<UserSettings>) => void  // DB → store on login (no write-back)
 }
 
+const DEFAULT_SETTINGS: UserSettings = {
+  theme: 'dark',
+  sound: true,
+  animations: true,
+  language: 'both',
+  notifications: true,
+  emailNotifications: true,
+}
+
 export const useUserStore = create<UserState>()(
   persist(
     (set) => ({
       profile: null,
-      settings: {
-        theme: 'dark',
-        sound: true,
-        animations: true,
-        language: 'both',
-        notifications: true,
-        emailNotifications: true,
-      },
+      settings: DEFAULT_SETTINGS,
       setProfile: (profile) => set({ profile }),
       updateSettings: (s) => {
         set((state) => ({ settings: { ...state.settings, ...s } }))
@@ -35,8 +37,9 @@ export const useUserStore = create<UserState>()(
           void createClient().rpc('update_my_settings', { p_settings: s }).then(() => {}, () => {})
         } catch { /* ignore */ }
       },
-      hydrateSettings: (s) =>
-        set((state) => ({ settings: { ...state.settings, ...s } })),
+      // Start from the defaults, not from the current state: on a shared computer the state in
+      // localStorage can belong to the previous person, and a key missing in the DB would keep it.
+      hydrateSettings: (s) => set({ settings: { ...DEFAULT_SETTINGS, ...s } }),
     }),
     { name: 'aiu-user' }
   )

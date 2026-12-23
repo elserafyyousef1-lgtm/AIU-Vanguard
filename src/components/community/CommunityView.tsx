@@ -5,7 +5,7 @@ import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import { ScrollProgress } from '@/components/ui/ScrollProgress'
-import { createClient } from '@/lib/supabase/client'
+import { createClient, liveTopic } from '@/lib/supabase/client'
 import { Heart, MessageCircle, Send, Loader2, Image as ImageIcon, X, MoreHorizontal, Trash2, Pencil, Check, FileText, Video } from 'lucide-react'
 import { COURSES } from '@/lib/data/courses'
 import { useAuth } from '@/hooks/useAuth'
@@ -70,6 +70,11 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
   const [lightbox, setLightbox] = useState<string | null>(null)  // full-size image viewer
   const [confirmDelPost, setConfirmDelPost] = useState<string | null>(null)  // two-step post delete
   const deepLinked = useRef(false)                            // resolve a #post-xxx deep link once
+
+  // The composer offers only courses this person may post to (same rule as posts_insert_own).
+  const canTag = (code: string) => isAdmin || myCourses.includes(code)
+  const tagCs = csCodes.filter(canTag)
+  const tagReqs = reqCodes.filter(canTag)
 
   // Compact tag-button style (shared by the composer). Requirement courses (not in the
   // static COURSES map) fall back to the sky accent used by the requirements track.
@@ -152,7 +157,7 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
   // Realtime subscription
   useEffect(() => {
     const channel = supabase
-      .channel('community')
+      .channel(liveTopic('community'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'posts' }, loadPosts)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'post_likes' }, loadPosts)
       .on('postgres_changes', { event: '*', schema: 'public', table: 'comments' }, loadPosts)
@@ -572,12 +577,12 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
               </button>
               {!courseFilter && (
                 <>
-                  {['', ...csCodes].map(slug => (
+                  {['', ...tagCs].map(slug => (
                     <button key={slug} onClick={() => setCourseTag(slug)} style={tagBtn(courseTag === slug, slug)}>
                       {slug || 'General'}
                     </button>
                   ))}
-                  {reqCodes.length > 0 && (
+                  {tagReqs.length > 0 && (
                     <>
                       <button
                         type="button"
@@ -587,9 +592,9 @@ export function CommunityView({ courseFilter }: { courseFilter: string | null })
                           fontFamily:'var(--font)', background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)',
                         }}
                       >
-                        Requirements {showReqs ? '▾' : `· ${reqCodes.length}`}
+                        Requirements {showReqs ? '▾' : `· ${tagReqs.length}`}
                       </button>
-                      {(showReqs || reqCodes.includes(courseTag)) && reqCodes.map(slug => (
+                      {(showReqs || tagReqs.includes(courseTag)) && tagReqs.map(slug => (
                         <button key={slug} onClick={() => setCourseTag(slug)} style={tagBtn(courseTag === slug, slug)}>
                           {slug}
                         </button>

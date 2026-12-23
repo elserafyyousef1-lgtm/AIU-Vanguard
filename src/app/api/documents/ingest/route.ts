@@ -1,6 +1,6 @@
 // src/app/api/documents/ingest/route.ts
 // ───────────────────────────────────────────────────────────
-// Staff-only RAG ingestion. Given an uploaded PDF (course, title,
+// Staff-only RAG ingestion. Given an uploaded PDF or PowerPoint (course, title,
 // fileUrl), it: downloads → extracts text → chunks → embeds →
 // stores chunks in `document_chunks` for retrieval by the tutor.
 // Safe to call again for the same module: it resumes, or re-indexes if the text changed.
@@ -10,6 +10,7 @@ import { NextRequest, NextResponse } from 'next/server'
 import { createClient } from '@/lib/supabase/server'
 import { getDocumentProxy } from 'unpdf'
 import { extractPptxText } from '@/lib/ai/pptx'
+import { extractPptText } from '@/lib/ai/ppt'
 import { chunkText } from '@/lib/ai/chunk'
 import { extractPdfPages, sanitizeText } from '@/lib/ai/pdfText'
 import { embedText, toVectorLiteral } from '@/lib/ai/embeddings'
@@ -95,19 +96,21 @@ export async function POST(req: NextRequest) {
   let kept = 0   // sections of the CURRENT text that are stored — decides ready vs failed below
 
   try {
-    // 2) Download + extract text. PDFs go through unpdf; PowerPoint (.pptx)
-    //    goes through our dependency-free slide-text extractor.
+    // 2) Download + extract text. PDFs go through unpdf; PowerPoints go through
+    //    our own slide-text extractors (.pptx/.ppsx = zip of XML, .ppt/.pps = the old binary format).
     const fileRes = await fetch(fileUrl)
     if (!fileRes.ok) throw new Error('Could not download the uploaded file.')
     const bytes = new Uint8Array(await fileRes.arrayBuffer())
-    const isPptx = /\.pptx$/i.test(parsedUrl.pathname)
+    // By content, not by name: people rename .ppt files to .pptx and the other way round.
+    const isZip = bytes[0] === 0x50 && bytes[1] === 0x4b
+    const isOle = bytes[0] === 0xd0 && bytes[1] === 0xcf
 
     // 3) Chunk — PAGE-AWARE. Each chunk keeps the page it came from so citations can
     //    deep-link to it (#page=N). PDFs go through our own extractor, which also
     //    repairs Arabic that browser-printed PDFs store as reversed/shaped glyphs.
     const selected: { content: string; index: number; page: number | null }[] = []
-    if (isPptx) {
-      const fullText = sanitizeText(extractPptxText(bytes))
+    if (isZip || isOle) {
+      const fullText = sanitizeText(isZip ? extractPptxText(bytes) : extractPptText(bytes))
       if (!fullText || fullText.trim().length < 30) {
         throw new Error('No text found in the PowerPoint (are the slides mostly images?).')
       }

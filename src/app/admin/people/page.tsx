@@ -57,6 +57,7 @@ export default function PeoplePage() {
   const [expanded, setExpanded] = useState<string | null>(null)
   const [draftCourse, setDraftCourse] = useState('')
   const [draftRole, setDraftRole] = useState<string>('master')
+  const [raiseRole, setRaiseRole] = useState(false)   // also raise a student's global role when assigning
   const [err, setErr] = useState<string | null>(null)
 
   // Guard
@@ -65,30 +66,35 @@ export default function PeoplePage() {
   }, [loading, isAdmin, router])
 
   const loadAssignments = useCallback(async () => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('course_assignments')
       .select('id, user_id, course, role_in_course')
-    setAssignments((data as any) || [])
+    if (error) return null   // keep the list on screen; an empty one would look like "nobody is assigned"
+    const list = (data as any as Assignment[]) || []
+    setAssignments(list)
+    return list
   }, [])
 
   useEffect(() => {
     if (!isAdmin) return
     const load = async () => {
       try {
-        const [{ data: profs }, { data: ids }, { data: cs }] = await Promise.all([
+        const [{ data: profs, error: e1 }, { data: ids, error: e2 }, { data: cs, error: e3 }] = await Promise.all([
           supabase.from('profiles')
             .select('id, full_name, nickname, role, avatar_url')
             .order('created_at', { ascending: true }),
           supabase.rpc('admin_student_ids'),
           supabase.from('courses').select('code, title').order('code'),
         ])
+        // Supabase returns errors instead of throwing; without this the page showed "0 people".
+        if (e1 || e2 || e3) throw e1 || e2 || e3
         const m: Record<string, string> = {}
         ;(ids || []).forEach((r: any) => { m[r.id] = r.student_id })
         setIdMap(m)
         setPeople((profs as any) || [])
         setCourses((cs as any) || [])
         if ((cs as any)?.length) setDraftCourse((cs as any)[0].code)
-        await loadAssignments()
+        if (!await loadAssignments()) throw new Error('assignments')
       } catch {
         setErr('Could not load people. Please refresh the page.')
       } finally {
@@ -147,10 +153,17 @@ export default function PeoplePage() {
     // sound (fired in the promoted person's browser by the on_role_change_notify trigger);
     // here we give whoever made the change a soft local ding so the action is never silent.
     playSound('ding')
-    toast.success('Role updated.')
+    // Lowering a role makes the database remove the course assignments ranked above the new one.
+    // Reload, then name what is really gone.
+    const left = await loadAssignments()
+    if (!left) { toast.error('Role updated, but the course assignments could not be refreshed. Please reload the page.'); return }
+    const gone = assignments.filter(a => a.user_id === id && !left.some(l => l.id === a.id))
+    toast.success(gone.length
+      ? `Role updated. Course assignments above ${newRole} were removed too: ${gone.map(a => `${a.course} (${a.role_in_course})`).join(', ')}.`
+      : 'Role updated.')
   }
 
-  const addAssignment = async (id: string) => {
+  const addAssignment = async ({ id, role }: Person) => {
     if (!draftCourse) { toast.error('Pick a course first.'); return }
     const dup = assignments.find(a => a.user_id === id && a.course === draftCourse && a.role_in_course === draftRole)
     if (dup) { toast.error('Already assigned with that role.'); return }
@@ -158,8 +171,12 @@ export default function PeoplePage() {
       user_id: id, course: draftCourse, role_in_course: draftRole, assigned_by: userId,
     })
     if (error) { toast.error('Could not assign (check permissions).'); return }
-    toast.success(`Assigned to ${draftCourse} as ${draftRole}.`)
-    loadAssignments()
+    const raise = role === 'student' && raiseRole
+    toast.success(`Assigned to ${draftCourse} as ${draftRole}.`
+      + (role === 'student' && !raise ? ' Their role is still student, so they will not see the teaching tools.' : ''))
+    setRaiseRole(false)
+    if (raise) await changeRole(id, draftRole as UserRole)   // reloads the assignments too
+    else loadAssignments()
   }
 
   const removeAssignment = async (a: Assignment) => {
@@ -311,7 +328,7 @@ export default function PeoplePage() {
 
                     {/* Expand */}
                     <button
-                      onClick={() => { setExpanded(isOpen ? null : p.id); setDraftRole('master'); if (courses[0]) setDraftCourse(courses[0].code) }}
+                      onClick={() => { setExpanded(isOpen ? null : p.id); setDraftRole('master'); setRaiseRole(false); if (courses[0]) setDraftCourse(courses[0].code) }}
                       title="Course assignments"
                       style={{
                         display: 'flex', alignItems: 'center', gap: 5, padding: '7px 11px', borderRadius: 9,
@@ -364,12 +381,19 @@ export default function PeoplePage() {
                           <select value={draftRole} onChange={e => setDraftRole(e.target.value)} style={selStyle}>
                             {COURSE_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
                           </select>
-                          <button onClick={() => addAssignment(p.id)} style={{
+                          <button onClick={() => addAssignment(p)} style={{
                             display: 'flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 9,
                             background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700,
                             cursor: 'pointer', fontFamily: 'var(--font)',
                           }}><Plus size={14} /> Assign</button>
                         </div>
+                      )}
+                      {/* The site hides the teaching tools from anyone whose global role is student */}
+                      {p.role === 'student' && courses.length > 0 && (
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, fontSize: 12.5, color: 'var(--t2)', cursor: 'pointer' }}>
+                          <input type="checkbox" checked={raiseRole} onChange={e => setRaiseRole(e.target.checked)} style={{ marginTop: 2, accentColor: 'var(--accent)' }} />
+                          <span>Also change their role from student to {draftRole}. Without this, the teaching tools will not appear for them.</span>
+                        </label>
                       )}
                       <p style={{ fontSize: 11.5, color: 'var(--t3)', marginTop: 10, display: 'flex', alignItems: 'center', gap: 5 }}>
                         <UserCog size={12} /> Tip: set the role above to match their course duty (e.g. role “master” + assigned as master).

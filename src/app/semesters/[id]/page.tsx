@@ -5,6 +5,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
+import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import { COURSES_HREF } from '@/lib/navigation'
@@ -26,27 +27,35 @@ export default function SemesterPage() {
   const [enrollments, setEnrollments] = useState<Enrollment[]>([])
   const [requests, setRequests] = useState<TeachReq[]>([])
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
 
   const load = useCallback(async () => {
-    const { data: cs } = await supabase
+    // Supabase returns errors instead of throwing. Unchecked, a dropped connection looks like
+    // an empty semester, or like the student is not enrolled in anything.
+    let bad = false
+    const { data: cs, error: csErr } = await supabase
       .from('courses').select('id, code, title, subtitle')
       .eq('semester_id', semId).order('code')
-    setCourses((cs as any) || [])
+    if (csErr) bad = true
+    else setCourses((cs as any) || [])
     if (userId) {
       if (isStudent) {
-        const { data: en } = await supabase
+        const { data: en, error: enErr } = await supabase
           .from('enrollments').select('id, course, enrolled_at, completed')
           .eq('user_id', userId)
-        setEnrollments((en as any) || [])
+        if (enErr) bad = true
+        else setEnrollments((en as any) || [])
       }
       if (role === 'doctor') {
-        const { data: tr } = await supabase
+        const { data: tr, error: trErr } = await supabase
           .from('teach_requests').select('id, course_id, status')
           .eq('doctor_id', userId)
-        setRequests((tr as any) || [])
+        if (trErr) bad = true
+        else setRequests((tr as any) || [])
       }
     }
+    setFailed(bad)
     setLoading(false)
   }, [semId, userId, isStudent, role])
 
@@ -69,9 +78,11 @@ export default function SemesterPage() {
   }
   const cancelOrRemove = async (e: Enrollment) => {
     setBusy(e.course)
-    const { error } = await supabase.from('enrollments').delete().eq('id', e.id)
+    // After 24 hours the database refuses by deleting 0 rows, without an error.
+    const { data, error } = await supabase.from('enrollments').delete().eq('id', e.id).select('id')
     setBusy(null)
-    if (error) { toast.error('The 24-hour window has passed — request a change from the course master.'); return }
+    if (error) { toast.error('Could not update your enrollment. Please try again.'); return }
+    if (!data?.length) { toast.error('The 24-hour window has passed — request a change from the course master.'); load(); return }
     toast.success(e.completed ? 'Course removed.' : 'Enrollment cancelled.')
     load()
   }
@@ -87,15 +98,10 @@ export default function SemesterPage() {
       toast('No master assigned yet — please message the admin.', { icon: 'ℹ️' })
       router.push('/messages'); return
     }
-    const { data: existing } = await supabase
-      .from('conversations').select('id')
-      .or(`and(student_id.eq.${userId},staff_id.eq.${target}),and(student_id.eq.${target},staff_id.eq.${userId})`)
-      .limit(1)
-    if (!existing || existing.length === 0) {
-      await supabase.from('conversations').insert({ student_id: userId, staff_id: target })
-    }
+    const { id, error } = await openConversation(supabase, userId, target)
     setBusy(null)
-    router.push('/messages')
+    if (!id) { toast.error(error || 'Could not start the conversation.'); return }
+    router.push(`/messages?c=${id}`)
   }
 
   // ── doctor action ──
@@ -214,6 +220,11 @@ export default function SemesterPage() {
             {Array.from({ length: 4 }).map((_, i) => (
               <div key={i} className="skeleton" style={{ height: 64, borderRadius: 14 }} />
             ))}
+          </div>
+        ) : failed ? (
+          <div style={rowGap}>
+            <span style={{ color: 'var(--t3)', fontSize: 14 }}>Could not load this semester.</span>
+            <button onClick={() => { setLoading(true); load() }} style={btnOutline}>Try again</button>
           </div>
         ) : courses.length === 0 ? (
           <p style={{ color: 'var(--t3)', fontSize: 14 }}>No courses in this semester yet.</p>

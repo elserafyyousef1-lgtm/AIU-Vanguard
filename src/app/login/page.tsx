@@ -3,6 +3,7 @@
 import { useState, Suspense } from 'react'
 import { useSearchParams } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { safeRedirect } from '@/lib/safeRedirect'
 import toast from 'react-hot-toast'
 import Link from 'next/link'
 import { Eye, EyeOff, Loader2 } from 'lucide-react'
@@ -10,7 +11,8 @@ import { Eye, EyeOff, Loader2 } from 'lucide-react'
 function LoginForm() {
   const searchParams = useSearchParams()
   // After login you land on YOUR dashboard (like any site) unless a protected page sent you here.
-  const redirect = searchParams.get('redirect') || '/dashboard'
+  // The value comes from the link, so it is checked at the moment of use: our own pages only.
+  const redirect = () => safeRedirect(searchParams.get('redirect'), window.location.origin)
 
   const [mode, setMode] = useState<'login' | 'register'>('login')
   const [loading, setLoading] = useState(false)
@@ -63,6 +65,9 @@ function LoginForm() {
             toast.error(' This ID is already registered. Try logging in instead.')
           } else if (msg.includes('password')) {
             toast.error('  Password must be at least 6 characters.')
+          } else if (msg.includes('database error')) {
+            // The ID is unique in the database, so an ID already claimed by a Google account ends here.
+            toast.error('This ID may already be linked to an account. Try Continue with Google, or contact an admin.')
           } else {
             toast.error(' Could not register. Please try again.')
           }
@@ -73,7 +78,7 @@ function LoginForm() {
         toast.success(' Account created!')
         // HARD navigation after auth: guarantees the fresh session cookie reaches the
         // server render and kills the push()/refresh() race that swallowed the first click.
-        window.location.assign(redirect)
+        window.location.assign(redirect())
         return
       } else {
         const raw = form.email.trim()
@@ -103,7 +108,7 @@ function LoginForm() {
 
         toast.success('أهلاً بعودتك! — Welcome back!')
         // HARD navigation after auth (same rationale as the register branch above).
-        window.location.assign(redirect)
+        window.location.assign(redirect())
         return
       }
     } catch {
@@ -150,6 +155,15 @@ function LoginForm() {
               : 'Register with your AIU student ID'}
           </p>
         </div>
+
+        {/* auth/callback sends people back here with ?error=oauth when Google sign-in fails or is cancelled */}
+        {searchParams.get('error') === 'oauth' && (
+          <p role="alert" style={{
+            margin:'0 0 18px', padding:'10px 14px', borderRadius:10,
+            background:'var(--s3)', border:'1px solid var(--accent-br)',
+            color:'var(--t)', fontSize:13, lineHeight:1.5,
+          }}>Google sign-in did not finish. Please try again.</p>
+        )}
 
         {/* Mode toggle */}
         <div style={{
@@ -274,6 +288,13 @@ function LoginForm() {
             {loading ? <><Loader2 size={16} className="animate-spin" /> Processing...</> :
              mode === 'login' ? 'Sign In' : 'Create Account'}
           </button>
+
+          {/* No reset e-mail exists, so say what really works. */}
+          {mode === 'login' && (
+            <p style={{ textAlign:'center', fontSize:12, color:'var(--t3)', lineHeight:1.5 }}>
+              Forgot your password? Contact an admin, or continue with Google if you already linked it to this account.
+            </p>
+          )}
         </form>
 
         {/* ── OR: Google (optional path — new Google users set their student ID once, right after) ── */}
@@ -287,7 +308,7 @@ function LoginForm() {
           onClick={async () => {
             const { error } = await supabase.auth.signInWithOAuth({
               provider: 'google',
-              options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirect)}` },
+              options: { redirectTo: `${window.location.origin}/auth/callback?next=${encodeURIComponent(redirect())}` },
             })
             if (error) toast.error('Google sign-in is not available right now.')
           }}

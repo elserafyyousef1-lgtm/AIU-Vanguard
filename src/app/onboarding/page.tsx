@@ -5,8 +5,13 @@
 // then lets the student continue. Users who already have an ID are sent straight through.
 import { useEffect, useState } from 'react'
 import { createClient } from '@/lib/supabase/client'
+import { safeRedirect } from '@/lib/safeRedirect'
 import { Loader2, GraduationCap } from 'lucide-react'
 import toast from 'react-hot-toast'
+
+// Where the person was going before we asked for the ID (auth/callback passes it as ?next=).
+const nextPath = () =>
+  safeRedirect(new URLSearchParams(window.location.search).get('next'), window.location.origin)
 
 export default function OnboardingPage() {
   const supabase = createClient()
@@ -18,10 +23,13 @@ export default function OnboardingPage() {
   useEffect(() => {
     const check = async () => {
       const { data: { session } } = await supabase.auth.getSession()
-      if (!session?.user) { window.location.assign('/login?redirect=/onboarding'); return }
+      if (!session?.user) {
+        window.location.assign('/login?redirect=' + encodeURIComponent('/onboarding' + window.location.search))
+        return
+      }
       const { data: contact } = await supabase.rpc('my_contact')
       const sid = (Array.isArray(contact) ? contact[0] : contact)?.student_id
-      if (sid) { window.location.assign('/dashboard'); return }
+      if (sid) { window.location.assign(nextPath()); return }
       setChecking(false)
     }
     check()
@@ -35,14 +43,21 @@ export default function OnboardingPage() {
     setSaving(false)
     if (error) {
       const msg = error.message || ''
-      if (/already registered/i.test(msg)) toast.error('This student ID is already registered to another account.')
-      else if (/already set/i.test(msg)) { window.location.assign('/dashboard'); return }
+      if (/already registered/i.test(msg)) toast.error('This student ID is already registered to another account. Sign in with that ID instead, or contact an admin.')
+      else if (/already set/i.test(msg)) { window.location.assign(nextPath()); return }
       else if (/8 digits/i.test(msg)) toast.error('The student ID must be exactly 8 digits.')
       else toast.error('Could not save your ID. Please try again.')
       return
     }
     toast.success('Welcome aboard! 🎓')
-    window.location.assign('/dashboard')
+    window.location.assign(nextPath())
+  }
+
+  // Nobody gets locked out: someone without an ID, or whose ID sits on another account, can go on.
+  // The dashboard asks for the ID again, so from there continue to the courses instead.
+  const skip = () => {
+    const next = nextPath()
+    window.location.assign(next.startsWith('/dashboard') ? '/courses' : next)
   }
 
   if (checking) {
@@ -110,6 +125,14 @@ export default function OnboardingPage() {
         >
           {saving ? <><Loader2 size={16} className="animate-spin" /> Saving…</> : 'Continue →'}
         </button>
+        <button
+          onClick={skip}
+          disabled={saving}
+          style={{
+            width: '100%', padding: 10, marginTop: 6, background: 'none', border: 'none',
+            color: 'var(--t3)', fontSize: 13, fontFamily: 'var(--font)', cursor: 'pointer',
+          }}
+        >Not now</button>
       </div>
     </div>
   )

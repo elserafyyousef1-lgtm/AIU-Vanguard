@@ -60,11 +60,12 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
     const { data: { user } } = await supabase.auth.getUser()
     const existing = grades[s.student_id]
     const payload = { score: sc, feedback: feedback.trim() || null, submission_id: s.id, graded_by: user?.id, graded_at: new Date().toISOString() }
+    // .select(): an update the database refuses returns no error, only 0 rows.
     const res = existing
-      ? await supabase.from('grades').update(payload).eq('id', existing.id)
-      : await supabase.from('grades').insert({ assignment_id: assignment.id, student_id: s.student_id, ...payload })
+      ? await supabase.from('grades').update(payload).eq('id', existing.id).select('id')
+      : await supabase.from('grades').insert({ assignment_id: assignment.id, student_id: s.student_id, ...payload }).select('id')
     setBusy(false)
-    if (res.error) return toast.error('Could not save grade.')
+    if (res.error || !res.data?.length) return toast.error('Could not save grade.')
     toast.success('Grade saved — student notified.')
     load(); onSaved()
   }

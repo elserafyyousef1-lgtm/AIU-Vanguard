@@ -50,7 +50,8 @@ export async function updateSession(request: NextRequest) {
   if (!user && isProtected) {
     const url = request.nextUrl.clone()
     url.pathname = '/login'
-    url.searchParams.set('redirect', path)
+    url.search = ''
+    url.searchParams.set('redirect', path + request.nextUrl.search)   // keep ?c=… so an e-mailed chat link still opens that chat
     return NextResponse.redirect(url)
   }
 

@@ -3,12 +3,14 @@
 import { useEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
-import { createClient } from '@/lib/supabase/client'
+import { createClient, liveTopic } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import { RoleGuide } from '@/components/ui/RoleGuide'
 import toast from 'react-hot-toast'
-import { Loader2, Send, Plus, ArrowLeft, MessageSquare, Trash2, Image as ImageIcon, X, Heart, CheckCheck } from 'lucide-react'
+import { Loader2, Send, Plus, ArrowLeft, MessageSquare, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Ban } from 'lucide-react'
+import { openConversation, CANT_MESSAGE } from '@/lib/chat'
+import { useOnlineUsers } from '@/lib/presence'
 
 interface Party { id: string; full_name: string; role: string; avatar_url?: string }
 interface Conversation {
@@ -62,9 +64,14 @@ function Avatar({ party, size = 42 }: { party: Party; size?: number }) {
   )
 }
 
+// Green dot next to a name = this person has the site open right now. Offline = no dot.
+function OnlineDot() {
+  return <span role="img" aria-label="Online" title="Online" style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-green)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--accent-green) 22%, transparent)' }} />
+}
+
 export default function MessagesPage() {
   const router = useRouter()
-  const { loading: authLoading, userId, isStudent, role, profile, isAdmin } = useAuth()
+  const { loading: authLoading, userId, role, profile, isAdmin } = useAuth()
   const supabase = createClient()
 
   const handleLogout = async () => { await supabase.auth.signOut(); toast.success('Logged out'); router.push('/'); router.refresh() }
@@ -76,19 +83,28 @@ export default function MessagesPage() {
   const [convos, setConvos] = useState<Conversation[]>([])
   const [activeId, setActiveId] = useState<string | null>(null)
   const [messages, setMessages] = useState<Message[]>([])
+  const [threadLoading, setThreadLoading] = useState(false)
+  const [threadFailed, setThreadFailed] = useState(false)
   const [text, setText] = useState('')
   const [loading, setLoading] = useState(true)
   const [showNew, setShowNew] = useState(false)
-  const [staffList, setStaffList] = useState<Party[]>([])
+  const [people, setPeople] = useState<Party[] | null>(null)   // null = still loading
+  const [blocked, setBlocked] = useState<Set<string>>(new Set())      // people I blocked
+  const [confirmBlock, setConfirmBlock] = useState(false)             // two-step block
   const [taMap, setTaMap] = useState<Record<string, string[]>>({})  // user_id → assigned courses
   const [searchQ, setSearchQ] = useState('')
   const [imgFile, setImgFile] = useState<File | null>(null)
+  const imgRef = useRef<File | null>(null)          // the photo picked right now, for a send that ends later
+  imgRef.current = imgFile
   const [imgPreview, setImgPreview] = useState<string | null>(null)
   const [sending, setSending] = useState(false)
   const [loadError, setLoadError] = useState(false)          // distinguish a failed load from a truly-empty inbox
   const [confirmDel, setConfirmDel] = useState<string | null>(null)  // two-step delete for a message
   const scrollRef = useRef<HTMLDivElement>(null)
   const taRef = useRef<HTMLTextAreaElement>(null)   // so we can reset its auto-grown height after send
+  const activeRef = useRef<string | null>(null)     // the thread on screen, for answers that arrive late
+  activeRef.current = activeId
+  const onlineIds = useOnlineUsers()
   const pinnedRef = useRef(true)                    // is the thread scrolled to the bottom? (don't yank the user up)
 
   const scrollToBottom = useCallback(() => {
@@ -129,9 +145,12 @@ export default function MessagesPage() {
   useEffect(() => { loadConvos() }, [loadConvos])
 
   const loadMessages = useCallback(async (convId: string) => {
-    const { data } = await supabase
+    const { data, error } = await supabase
       .from('messages').select('*').eq('conversation_id', convId)
       .order('created_at', { ascending: true })
+    if (activeRef.current !== convId) return   // the user has moved to another thread meanwhile
+    setThreadLoading(false); setThreadFailed(!!error)
+    if (error) return                          // keep what is on screen: a lost request is not an empty chat
     setMessages((data as any) || [])
     // Mark incoming messages as read
     if (userId) {
@@ -140,6 +159,10 @@ export default function MessagesPage() {
         .eq('conversation_id', convId)
         .neq('sender_id', userId)
         .is('read_at', null)
+      // …and their bell entry: it is about messages now on screen
+      await supabase.from('notifications')
+        .update({ read_at: new Date().toISOString() })
+        .eq('user_id', userId).eq('conversation_id', convId).is('read_at', null)
     }
   }, [userId])
 
@@ -150,25 +173,49 @@ export default function MessagesPage() {
 
   // Deep-link: /messages?c=<conversation_id> (from a message notification) opens that thread.
   // Read from window (not useSearchParams) so the static page needs no Suspense boundary.
+  // The link is used once and then removed from the address: the list reloads on every message, and
+  // re-opening it each time pulled people back into this thread after they had moved to another one.
   useEffect(() => {
-    if (typeof window === 'undefined') return
     const c = new URLSearchParams(window.location.search).get('c')
-    if (c && convos.some(cv => cv.id === c)) setActiveId(c)
+    if (c && convos.some(cv => cv.id === c)) { setActiveId(c); window.history.replaceState(null, '', '/messages') }
   }, [convos])
+  // Same thing when this page is already open: the bell calls it directly.
+  useEffect(() => {
+    const onOpen = (e: Event) => {
+      const id = (e as CustomEvent<string>).detail
+      if (id === activeRef.current) void loadMessages(id)
+      else void loadConvos().then(() => setActiveId(id))
+    }
+    window.addEventListener('aiu-open-chat', onOpen)
+    return () => window.removeEventListener('aiu-open-chat', onOpen)
+  }, [loadConvos, loadMessages])
+
+  useEffect(() => {
+    if (!userId) return
+    supabase.from('user_blocks').select('blocked_id').then(({ data }) => setBlocked(new Set((data || []).map((b: any) => b.blocked_id))))
+  }, [userId])
+  // A draft belongs to one person: switching threads must never carry it over to somebody else.
+  useEffect(() => {
+    setConfirmBlock(false); setConfirmDel(null); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
+    setText(''); setImgFile(null); setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null })
+    if (taRef.current) taRef.current.style.height = 'auto'
+  }, [activeId])
 
   useEffect(() => {
     if (!userId) return
     const channel = supabase
-      .channel('messages-rt')
+      .channel(liveTopic('messages-rt'))
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload: any) => {
         // '*' (not just INSERT) so read receipts (read_at) and likes update live too.
-        const convId = payload.new?.conversation_id || payload.old?.conversation_id
-        if (activeId && convId === activeId) loadMessages(activeId)
+        // A deleted row arrives with its id only.
+        if (payload.eventType === 'DELETE') setMessages(prev => prev.filter(m => m.id !== payload.old?.id))
+        const convId = payload.new?.conversation_id
+        if (activeRef.current && convId === activeRef.current) loadMessages(convId)
         loadConvos()
       })
       .subscribe()
     return () => { supabase.removeChannel(channel) }
-  }, [userId, activeId, loadMessages, loadConvos])
+  }, [userId, loadMessages, loadConvos])
 
   // Escape closes the New-message modal (backdrop click already does).
   useEffect(() => {
@@ -178,72 +225,73 @@ export default function MessagesPage() {
     return () => window.removeEventListener('keydown', onKey)
   }, [showNew])
 
+  // Everyone can message everyone. Staff come first, then students, each by name.
   const openNew = async () => {
-    // Who can a student message? Staff + anyone assigned to a course (TAs) — including
-    // student-TAs whose global role is still 'student'. Mirrors the DB is_staff_like rule.
-    let staffQ = supabase.from('profiles').select('id, full_name, role, avatar_url').order('role', { ascending: true })
-    if (isStudent) staffQ = staffQ.neq('role', 'student')
-    const [{ data: staff }, { data: assigns }] = await Promise.all([
-      staffQ,
+    setSearchQ(''); setShowNew(true)
+    const [{ data: all, error }, { data: assigns }] = await Promise.all([
+      supabase.from('profiles').select('id, full_name, role, avatar_url').order('full_name', { ascending: true }),
       supabase.from('course_assignments').select('user_id, course'),
     ])
+    if (error) { setShowNew(false); toast.error('Could not load the list. Please try again.'); return }
     const taCourses: Record<string, string[]> = {}
     ;(assigns || []).forEach((a: any) => { (taCourses[a.user_id] = taCourses[a.user_id] || []).push(a.course) })
-
-    let list: Party[] = ((staff as any) || [])
-    if (isStudent) {
-      // add student-TAs the role filter excluded
-      const have = new Set(list.map(s => s.id))
-      const missing = Object.keys(taCourses).filter(id => !have.has(id) && id !== userId)
-      if (missing.length) {
-        const { data: taProfiles } = await supabase
-          .from('profiles').select('id, full_name, role, avatar_url').in('id', missing)
-        list = [...list, ...(((taProfiles as any) || []))]
-      }
-    }
+    const rank = (p: Party) => (p.role !== 'student' || taCourses[p.id] ? 0 : 1)
     setTaMap(taCourses)
-    setStaffList(list.filter((s: Party) => s.id !== userId))
-    setSearchQ('')
-    setShowNew(true)
+    setPeople(((all as any as Party[]) || []).filter(p => p.id !== userId).sort((a, b) => rank(a) - rank(b)))
   }
 
-  const startConversation = async (staff: Party) => {
+  const startConversation = async (person: Party) => {
     if (!userId) return
-    const existing = convos.find(c =>
-      (c.staff_id === staff.id && c.student_id === userId) ||
-      (c.staff_id === userId && c.student_id === staff.id)
-    )
-    if (existing) { setActiveId(existing.id); setShowNew(false); return }
-    const { data, error } = await supabase
-      .from('conversations').insert({ student_id: userId, staff_id: staff.id }).select().single()
-    if (error) { toast.error('Could not start the conversation.'); return }
-    setShowNew(false); await loadConvos(); setActiveId((data as any).id)
+    const { id, error } = await openConversation(supabase, userId, person.id)
+    if (!id) { toast.error(error || 'Could not start the conversation.'); return }
+    setShowNew(false); await loadConvos(); setActiveId(id)
+  }
+
+  const toggleBlock = async (person: Party) => {
+    setConfirmBlock(false)
+    const isBlocked = blocked.has(person.id)
+    const { error } = isBlocked
+      ? await supabase.from('user_blocks').delete().eq('blocked_id', person.id)
+      : await supabase.from('user_blocks').insert({ blocked_id: person.id })
+    if (error && error.code !== '23505') {                       // 23505 = already blocked, from another tab
+      toast.error(!isBlocked && error.code === '42501' ? 'Staff and course TAs can’t be blocked.'
+        : `Could not ${isBlocked ? 'unblock' : 'block'}. Check your connection and try again.`)
+      return
+    }
+    setBlocked(prev => { const n = new Set(prev); if (isBlocked) n.delete(person.id); else n.add(person.id); return n })
+    toast.success(isBlocked ? `${person.full_name} is unblocked.` : `${person.full_name} is blocked. Neither of you can send messages here.`)
   }
 
   const sendMessage = async () => {
     const body = text.trim()
-    if ((!body && !imgFile) || !activeId || !userId) return
+    const convId = activeId, photo = imgFile
+    if ((!body && !photo) || !convId || !userId || sending) return
     setSending(true)
     try {
       let imageUrl: string | null = null
-      if (imgFile) {
-        const ext = imgFile.name.split('.').pop()
+      if (photo) {
+        const ext = photo.name.split('.').pop()
         const path = `messages/${userId}/${Date.now()}.${ext}`
-        const { error: upErr } = await supabase.storage.from('post-images').upload(path, imgFile)
+        const { error: upErr } = await supabase.storage.from('post-images').upload(path, photo)
         if (upErr) throw upErr
         const { data: pub } = supabase.storage.from('post-images').getPublicUrl(path)
         imageUrl = pub.publicUrl
       }
       const { error } = await supabase.from('messages').insert({
-        conversation_id: activeId, sender_id: userId, content: body, image_url: imageUrl,
+        conversation_id: convId, sender_id: userId, content: body, image_url: imageUrl,
       })
       if (error) throw error
-      setText(''); setImgFile(null); setImgPreview(null)
-      // The textarea grows imperatively (onInput sets style.height); clearing the value
-      // via state doesn't fire onInput, so snap it back to one row after sending.
-      if (taRef.current) taRef.current.style.height = 'auto'
-      await loadMessages(activeId)
-    } catch { toast.error('Could not send the message.') }
+      if (activeRef.current !== convId) return   // sent; the open thread is another one now
+      // Clear only what was sent: the next message may have been typed while a photo was uploading.
+      if (photo && imgRef.current === photo) pickImage(null)
+      if ((taRef.current?.value ?? '').trim() === body) {
+        setText('')
+        // The textarea grows imperatively (onInput sets style.height); clearing the value
+        // via state doesn't fire onInput, so snap it back to one row after sending.
+        if (taRef.current) taRef.current.style.height = 'auto'
+      }
+      await loadMessages(convId)
+    } catch (e: any) { toast.error(e?.code === '42501' ? CANT_MESSAGE : e?.code === 'P0001' ? e.message : 'Could not send the message.') }
     finally { setSending(false) }
   }
 
@@ -255,9 +303,11 @@ export default function MessagesPage() {
     setImgFile(file); setImgPreview(URL.createObjectURL(file))
   }
 
-  const deleteMessage = async (id: string) => {
-    const { error } = await supabase.from('messages').delete().eq('id', id)
+  const deleteMessage = async (m: Message) => {
+    const { error } = await supabase.from('messages').delete().eq('id', m.id)
     if (error) { toast.error('Could not delete the message.'); return }
+    const photo = m.image_url?.split('/post-images/')[1]
+    if (photo) void supabase.storage.from('post-images').remove([decodeURIComponent(photo)])
     if (activeId) loadMessages(activeId)
   }
 
@@ -274,6 +324,7 @@ export default function MessagesPage() {
   }
 
   const other = (c: Conversation): Party => (c.student_id === userId ? c.staff : c.student)
+  const isOnline = (p: Party) => onlineIds.has(p.id) && !blocked.has(p.id)
   const activeConvo = convos.find(c => c.id === activeId)
 
   if (authLoading || loading) {
@@ -296,7 +347,7 @@ export default function MessagesPage() {
         <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--t)', marginBottom: 14, letterSpacing: '-0.02em' }}>Messages</h1>
 
         <div className="msg-shell" style={{
-          display: 'flex', height: 'calc(100dvh - 160px)', minHeight: 420,
+          display: 'flex', height: 'calc(100dvh - 160px - var(--install-h, 0px))', minHeight: 420,
           borderRadius: 16, overflow: 'hidden', border: '1px solid var(--br)', background: 'var(--s2)',
         }}>
           <aside className="msg-sidebar" data-hidden={!showList} style={{
@@ -336,7 +387,9 @@ export default function MessagesPage() {
                     <Avatar party={p} />
                     <div style={{ minWidth: 0, flex: 1 }}>
                       <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <div style={{ flex: 1, fontWeight: (c as any)._unread ? 800 : 600, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.full_name}</div>
+                        <div style={{ minWidth: 0, fontWeight: (c as any)._unread ? 800 : 600, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.full_name}</div>
+                        {isOnline(p) && <OnlineDot />}
+                        <span style={{ flex: 1 }} />
                         <span style={{ flexShrink: 0, fontSize: 11, color: (c as any)._unread ? 'var(--accent)' : 'var(--t3)' }}>{relTime(c.updated_at)}</span>
                       </div>
                       <div style={{ fontSize: 12.5, color: (c as any)._unread ? 'var(--t)' : 'var(--t3)', fontWeight: (c as any)._unread ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
@@ -369,16 +422,37 @@ export default function MessagesPage() {
                   <Link href={`/profile/${other(activeConvo).id}`} title="View profile" style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', minWidth: 0 }}>
                     <Avatar party={other(activeConvo)} size={36} />
                     <div style={{ minWidth: 0 }}>
-                      <div style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{other(activeConvo).full_name}</div>
+                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 2 }}>
+                        <span style={{ minWidth: 0, fontWeight: 700, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{other(activeConvo).full_name}</span>
+                        {isOnline(other(activeConvo)) && <OnlineDot />}
+                      </div>
                       <div style={{ fontSize: 12, color: 'var(--t3)' }}>{roleLabel(other(activeConvo).role)}</div>
                     </div>
                   </Link>
+                  {(other(activeConvo).role === 'student' || blocked.has(other(activeConvo).id)) && (
+                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
+                      {confirmBlock && <button onClick={() => setConfirmBlock(false)} style={headBtn}>Cancel</button>}
+                      <button
+                        onClick={() => (confirmBlock || blocked.has(other(activeConvo).id)) ? toggleBlock(other(activeConvo)) : setConfirmBlock(true)}
+                        title={blocked.has(other(activeConvo).id) ? 'Unblock' : 'Block this person'}
+                        aria-label={blocked.has(other(activeConvo).id) ? 'Unblock' : 'Block this person'}
+                        style={{ ...headBtn, ...(confirmBlock ? { background: 'var(--accent-red, #ef4444)', color: 'white', border: '1px solid transparent' } : {}) }}
+                      ><Ban size={13} /> {blocked.has(other(activeConvo).id) ? 'Unblock' : confirmBlock ? 'Yes, block' : 'Block'}</button>
+                    </span>
+                  )}
                 </div>
 
                 <div ref={scrollRef}
                   onScroll={e => { const el = e.currentTarget; pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}
                   style={{ flex: 1, overflowY: 'auto', padding: '18px 16px', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-                  {messages.length === 0 ? (
+                  {threadLoading ? (
+                    <div style={{ margin: 'auto', color: 'var(--t3)' }}><Loader2 size={18} className="animate-spin" /></div>
+                  ) : messages.length === 0 && threadFailed ? (
+                    <div style={{ margin: 'auto', color: 'var(--t3)', fontSize: 13.5 }}>
+                      Could not load the messages.{' '}
+                      <button onClick={() => { setThreadLoading(true); if (activeId) void loadMessages(activeId) }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+                    </div>
+                  ) : messages.length === 0 ? (
                     <div style={{ margin: 'auto', color: 'var(--t3)', fontSize: 13.5 }}>No messages yet. Say hello 👋</div>
                   ) : messages.map((m, i) => {
                     const mine = m.sender_id === userId
@@ -393,7 +467,7 @@ export default function MessagesPage() {
                         <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', alignItems: 'center', gap: 6, marginBottom: 8 }}>
                           {mine && (confirmDel === m.id ? (
                             <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                              <button onClick={() => { deleteMessage(m.id); setConfirmDel(null) }} style={{ background: 'var(--accent-red, #ef4444)', border: 'none', color: 'white', borderRadius: 7, fontSize: 10.5, fontWeight: 700, padding: '3px 8px', cursor: 'pointer' }}>Delete</button>
+                              <button onClick={() => { deleteMessage(m); setConfirmDel(null) }} style={{ background: 'var(--accent-red, #ef4444)', border: 'none', color: 'white', borderRadius: 7, fontSize: 10.5, fontWeight: 700, padding: '3px 8px', cursor: 'pointer' }}>Delete</button>
                               <button onClick={() => setConfirmDel(null)} title="Cancel" style={{ background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t3)', borderRadius: 7, fontSize: 11, padding: '3px 6px', cursor: 'pointer' }}>✕</button>
                             </span>
                           ) : (
@@ -442,6 +516,11 @@ export default function MessagesPage() {
                   })()}
                 </div>
 
+                {blocked.has(other(activeConvo).id) ? (
+                  <div style={{ borderTop: '1px solid var(--br)', flexShrink: 0, background: 'var(--s2)', padding: '16px', textAlign: 'center', color: 'var(--t3)', fontSize: 13 }}>
+                    You blocked this person. Unblock them to send a message.
+                  </div>
+                ) : (
                 <div style={{ borderTop: '1px solid var(--br)', flexShrink: 0, background: 'var(--s2)' }}>
                   {imgPreview && (
                     <div style={{ position: 'relative', display: 'inline-block', margin: '12px 0 0 16px' }}>
@@ -461,12 +540,15 @@ export default function MessagesPage() {
                       onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
                       onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px' }}
                       placeholder="Type a message..."
+                      maxLength={4000}
+                      dir="auto"
                       rows={1}
                       style={{ flex: 1, minWidth: 0, background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 18, padding: '10px 16px', color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)', outline: 'none', resize: 'none', maxHeight: 120, overflowY: 'auto', lineHeight: 1.4, boxSizing: 'border-box' }}
                     />
                     <button onClick={sendMessage} disabled={(!text.trim() && !imgFile) || sending} style={{ width: 42, height: 42, borderRadius: '50%', flexShrink: 0, border: 'none', background: (text.trim() || imgFile) ? 'var(--accent)' : 'var(--s3)', color: (text.trim() || imgFile) ? 'white' : 'var(--t3)', cursor: (text.trim() || imgFile) ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}</button>
                   </div>
                 </div>
+                )}
               </>
             )}
           </section>
@@ -478,7 +560,7 @@ export default function MessagesPage() {
           <div onClick={e => e.stopPropagation()} style={{ width: 'min(420px,100%)', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18, padding: 22, maxHeight: '70vh', overflowY: 'auto' }}>
             <h2 style={{ fontSize: 17, fontWeight: 800, color: 'var(--t)', marginBottom: 4 }}>New message</h2>
             <p style={{ fontSize: 13, color: 'var(--t3)', marginBottom: 12 }}>
-              You can message staff and course TAs — student ↔ student chat isn't available.
+              Message anyone on AIU Vanguard — students, course TAs and staff.
             </p>
             <input
               value={searchQ}
@@ -492,11 +574,19 @@ export default function MessagesPage() {
                 fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none',
               }}
             />
-            {staffList.filter(s => (s.full_name || '').toLowerCase().includes(searchQ.toLowerCase())).map(s => (
+            {(() => {
+              if (!people) return <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--t3)' }}><Loader2 size={18} className="animate-spin" /></div>
+              const q = searchQ.trim().toLowerCase()
+              const shown = people.filter(p => (p.full_name || '').toLowerCase().includes(q))
+              if (shown.length === 0) return <p style={{ color: 'var(--t3)', fontSize: 13, textAlign: 'center', padding: '10px 0' }}>No one found.</p>
+              return shown.map(s => (
               <button key={s.id} onClick={() => startConversation(s)} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '12px', borderRadius: 12, background: 'var(--s3)', border: '1px solid var(--br)', cursor: 'pointer', marginBottom: 8, textAlign: 'left' }}>
                 <Avatar party={s} size={40} />
-                <div>
-                  <div style={{ fontWeight: 600, color: 'var(--t)', fontSize: 14 }}>{s.full_name}</div>
+                <div style={{ minWidth: 0 }}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 2 }}>
+                    <span style={{ minWidth: 0, fontWeight: 600, color: 'var(--t)', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.full_name}</span>
+                    {isOnline(s) && <OnlineDot />}
+                  </div>
                   <div style={{ fontSize: 12, color: 'var(--t3)' }}>
                     {s.role === 'student' && taMap[s.id]?.length
                       ? `TA — ${taMap[s.id].join(', ')}`
@@ -504,8 +594,8 @@ export default function MessagesPage() {
                   </div>
                 </div>
               </button>
-            ))}
-            {staffList.length === 0 && <p style={{ color: 'var(--t3)', fontSize: 13, textAlign: 'center', padding: '10px 0' }}>No one found.</p>}
+              ))
+            })()}
           </div>
         </div>
       )}
@@ -526,3 +616,5 @@ export default function MessagesPage() {
     </div>
   )
 }
+
+const headBtn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }

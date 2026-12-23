@@ -58,7 +58,8 @@ export function ExamTab({ questions, course }: Props) {
               lineHeight:1,
             }}>{score}%</div>
             <div style={{ color:'var(--t2)', marginTop:6, fontSize:14 }}>
-              {Object.values(answers).filter((a, i) => a === questions[i]?.c).length} / {questions.length} correct
+              {/* By question number, like handleSubmit: matching by position breaks when one is skipped */}
+              {questions.filter(q => answers[q.n] !== undefined && answers[q.n] === q.c).length} / {questions.length} correct
             </div>
           </div>
           <div style={{ display:'flex', flexDirection:'column', gap:8 }}>

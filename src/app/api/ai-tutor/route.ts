@@ -66,6 +66,12 @@ export async function POST(req: NextRequest) {
 
   const { system, messages, courseSlug, image } = body
 
+  // `system` comes from the browser and is paid for on every call. The site's own prompts are
+  // 12–16k characters, so anything over 24k was not written by the tutor panel.
+  if (typeof system !== 'string' || system.length > 24_000) {
+    return NextResponse.json({ error: 'Invalid request format.' }, { status: 400 })
+  }
+
   const history = cleanHistory(messages)
   if ('error' in history) return NextResponse.json({ error: history.error }, { status: 400 })
   const turns = history.turns

@@ -6,6 +6,7 @@
 import { useEffect, useState, useCallback } from 'react'
 import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { openConversation } from '@/lib/chat'
 import toast from 'react-hot-toast'
 import { BookOpen, Lock, Clock, CheckCircle2, MessageSquare, Loader2 } from 'lucide-react'
 
@@ -45,10 +46,13 @@ export function EnrollmentSection({ userId }: { userId: string }) {
 
   const cancelOrRemove = async (e: Enrollment) => {
     setBusy(e.course)
-    const { error } = await supabase.from('enrollments').delete().eq('id', e.id)
+    // After 24 hours the database refuses by deleting 0 rows, without an error.
+    const { data, error } = await supabase.from('enrollments').delete().eq('id', e.id).select('id')
     setBusy(null)
-    if (error) {
+    if (error) { toast.error('Could not update your enrollment. Please try again.'); return }
+    if (!data?.length) {
       toast.error('The 24-hour window has passed — request a change from the course master.')
+      load()
       return
     }
     toast.success(e.completed ? 'Course removed.' : 'Enrollment cancelled.')
@@ -67,15 +71,10 @@ export function EnrollmentSection({ userId }: { userId: string }) {
       router.push('/messages')
       return
     }
-    const { data: existing } = await supabase
-      .from('conversations').select('id')
-      .or(`and(student_id.eq.${userId},staff_id.eq.${target}),and(student_id.eq.${target},staff_id.eq.${userId})`)
-      .limit(1)
-    if (!existing || existing.length === 0) {
-      await supabase.from('conversations').insert({ student_id: userId, staff_id: target })
-    }
+    const { id, error } = await openConversation(supabase, userId, target)
     setBusy(null)
-    router.push('/messages')
+    if (!id) { toast.error(error || 'Could not start the conversation.'); return }
+    router.push(`/messages?c=${id}`)
   }
 
   const row = (course: string) => {

@@ -19,6 +19,7 @@ export function AdminHub() {
   const [courses, setCourses] = useState<CourseRow[]>([])
   const [modal, setModal] = useState<{ course: CourseRow | null } | null>(null)
   const [loading, setLoading] = useState(true)
+  const [failed, setFailed] = useState(false)
   const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
 
   const load = useCallback(async () => {
@@ -31,8 +32,13 @@ export function AdminHub() {
         .select('id, code, title, semester_id, description, requirements, instructor, credit_hours, color, icon, tags, has_ai, has_formulas, published')
         .order('semester_id').order('code'),
     ])
-    setStats({ students: st.count || 0, doctors: dr.count || 0, courses: cs.count || 0, pending: pd.count || 0 })
-    setCourses((list.data as any) || [])
+    // Supabase returns errors instead of throwing: unchecked, a dropped connection reads as "0 students, no courses".
+    const bad = [st, dr, cs, pd, list].some(r => r.error)
+    setFailed(bad)
+    if (!bad) {
+      setStats({ students: st.count || 0, doctors: dr.count || 0, courses: cs.count || 0, pending: pd.count || 0 })
+      setCourses((list.data as any) || [])
+    }
     setLoading(false)
   }, [])
 
@@ -54,7 +60,7 @@ export function AdminHub() {
         <div style={{ width: 30, height: 30, borderRadius: 9, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
         <span style={{ fontSize: 12, color: 'var(--t3)', fontWeight: 600 }}>{label}</span>
       </div>
-      <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--t)', letterSpacing: '-0.02em' }}>{value}</div>
+      <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--t)', letterSpacing: '-0.02em' }}>{failed ? '—' : value}</div>
     </Card>
   )
 
@@ -99,7 +105,16 @@ export function AdminHub() {
           <Button onClick={() => setModal({ course: null })} size="sm" icon={<Plus size={14} />}>Create Course</Button>
         </div>
 
-        {courses.length === 0 ? (
+        {loading ? (
+          <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+            {[0, 1, 2].map(i => <div key={i} className="skeleton" style={{ height: 44, borderRadius: 10, background: 'var(--s3)' }} />)}
+          </div>
+        ) : failed ? (
+          <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+            <p style={{ color: 'var(--t3)', fontSize: 13.5 }}>Could not load the courses and numbers.</p>
+            <Button size="sm" variant="subtle" onClick={() => { setLoading(true); load() }}>Try again</Button>
+          </div>
+        ) : courses.length === 0 ? (
           <p style={{ color: 'var(--t3)', fontSize: 13.5 }}>No courses yet — create the first one.</p>
         ) : (
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' }}>

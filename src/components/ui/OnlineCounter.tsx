@@ -22,6 +22,7 @@ const PRESENCE_ROOM = 'online-presence'
 let sharedClient: ReturnType<typeof createClient> | null = null
 let channel: any = null
 let refCount = 0
+let closing: ReturnType<typeof setTimeout> | undefined
 let lastCount = 1
 const listeners = new Set<(n: number) => void>()
 
@@ -44,6 +45,7 @@ export function OnlineCounter() {
 
   useEffect(() => {
     refCount++
+    clearTimeout(closing)
     ensureChannel()
     listeners.add(setCount)
     setCount(lastCount) // sync to the latest known value on mount
@@ -51,12 +53,14 @@ export function OnlineCounter() {
     return () => {
       listeners.delete(setCount)
       refCount--
-      // Tear the shared channel down only when the LAST instance unmounts.
-      if (refCount <= 0 && channel && sharedClient) {
+      // Tear the shared channel down only when the LAST instance is gone for good. Every page has its own
+      // nav, so moving between pages drops to zero for an instant; closing and reopening the same channel
+      // right then leaves a dead one: the count froze and this visitor was no longer counted.
+      if (refCount <= 0) closing = setTimeout(() => {
+        if (refCount > 0 || !channel || !sharedClient) return
         sharedClient.removeChannel(channel)
         channel = null
-        refCount = 0
-      }
+      }, 5000)
     }
   }, [])
 

@@ -34,7 +34,9 @@ const levelOf = (s: number) =>
 export function StudentHub({ userId }: { userId: string }) {
   const supabase = createClient()
   const { openAI } = useUIStore()
-  const [enrs, setEnrs] = useState<Enr[]>([])
+  const [enrs, setEnrs] = useState<Enr[] | null>(null)   // null = not loaded yet, which is not "no courses"
+  const [failed, setFailed] = useState(false)
+  const [tries, setTries] = useState(0)                  // "Try again" runs the load once more
   const [titles, setTitles] = useState<Record<string, string>>({})
   const [rank, setRank] = useState<RankRow | null>(null)
   const [deadlines, setDeadlines] = useState<Deadline[]>([])
@@ -44,11 +46,12 @@ export function StudentHub({ userId }: { userId: string }) {
 
   useEffect(() => {
     const load = async () => {
-      const { data: en } = await supabase
+      const { data: en, error: enErr } = await supabase
         .from('enrollments').select('id, course, enrolled_at, completed')
         .eq('user_id', userId)
       const list: Enr[] = (en as any) || []
-      setEnrs(list)
+      if (enErr) setFailed(true)
+      else setEnrs(list)
       if (list.length) {
         const codes = list.map(e => e.course)
         const { data: cs } = await supabase
@@ -94,7 +97,7 @@ export function StudentHub({ userId }: { userId: string }) {
       if (Array.isArray(tr)) setTrend(tr as any)
     }
     load()
-  }, [userId])
+  }, [userId, tries])
 
   const gpa = finals.length
     ? (finals.reduce((a, f) => a + gradePoint(Number(f.final_percent)).pts, 0) / finals.length)
@@ -105,7 +108,7 @@ export function StudentHub({ userId }: { userId: string }) {
   const hoursLeft = (e: Enr) =>
     Math.max(0, Math.ceil((24 * 3600 * 1000 - (Date.now() - new Date(e.enrolled_at).getTime())) / 3600000))
   const lvl = levelOf(rank?.score || 0)
-  const completed = enrs.filter(e => e.completed).length
+  const completed = enrs ? enrs.filter(e => e.completed).length : '—'
 
   const card = (icon: any, label: string, value: React.ReactNode, color: string, sub?: React.ReactNode) => (
     <Card padding={18}>
@@ -137,7 +140,7 @@ export function StudentHub({ userId }: { userId: string }) {
                 {finals.map(f => `${f.course} ${gradePoint(Number(f.final_percent)).l} (${f.final_percent}%)`).join(' · ')}
               </span>
               <span style={{ marginLeft: 'auto' }}>
-                <Button size="sm" variant="subtle" onClick={() => openAI(finals[0]?.course || enrs[0]?.course || 'CSE221')}>
+                <Button size="sm" variant="subtle" onClick={() => openAI(finals[0]?.course || enrs?.[0]?.course || 'CSE221')}>
                   <Sparkles size={13} style={{ marginRight: 5 }} /> Ask AI how to improve
                 </Button>
               </span>
@@ -166,7 +169,7 @@ export function StudentHub({ userId }: { userId: string }) {
 
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 14, marginBottom: 30 }}>
-        {card(<BookOpen size={15} />, 'Enrolled Courses', enrs.length, 'var(--accent)')}
+        {card(<BookOpen size={15} />, 'Enrolled Courses', enrs ? enrs.length : '—', 'var(--accent)')}
         {card(<CheckCircle2 size={15} />, 'Completed', completed, '#10b981')}
         {card(<Trophy size={15} />, 'Your Level', <span style={{ color: lvl.color }}>{lvl.label}</span>, lvl.color,
           <span style={{ fontSize: 11.5, color: 'var(--t3)' }}>{rank?.score ?? 0} pts</span>)}
@@ -243,7 +246,7 @@ export function StudentHub({ userId }: { userId: string }) {
               <p style={{ color: 'var(--t3)', fontSize: 13.5, lineHeight: 1.6, maxWidth: 340 }}>
                 ذاكر مع الـ AI Tutor — خُد كويز سريع أو امتحان، ونقط ضعفك وتقدّمك ودقّتك هتظهرلك هنا وتفضل محفوظة.
               </p>
-              <Button size="sm" onClick={() => openAI(enrs[0]?.course || 'CSE221')} iconRight={<ArrowRight size={14} />}>
+              <Button size="sm" onClick={() => openAI(enrs?.[0]?.course || 'CSE221')} iconRight={<ArrowRight size={14} />}>
                 <Sparkles size={13} style={{ marginRight: 5 }} /> جرّب كويز
               </Button>
             </div>
@@ -253,7 +256,16 @@ export function StudentHub({ userId }: { userId: string }) {
 
       {/* My courses */}
       <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--t)', marginBottom: 14 }}>My Courses</h2>
-      {enrs.length === 0 ? (
+      {failed ? (
+        <div style={{ background: 'var(--s2)', border: '1px dashed var(--br)', borderRadius: 14, padding: 26, textAlign: 'center' }}>
+          <p style={{ color: 'var(--t3)', fontSize: 13.5, marginBottom: 12 }}>Could not load your courses.</p>
+          <Button size="sm" onClick={() => { setFailed(false); setTries(t => t + 1) }}>Try again</Button>
+        </div>
+      ) : enrs === null ? (
+        <div style={{ display: 'flex', flexDirection: 'column', gap: 10 }}>
+          {[0, 1, 2].map(i => <div key={i} className="skeleton" style={{ height: 64, borderRadius: 13 }} />)}
+        </div>
+      ) : enrs.length === 0 ? (
         <div style={{ background: 'var(--s2)', border: '1px dashed var(--br)', borderRadius: 14, padding: 26, textAlign: 'center' }}>
           <p style={{ color: 'var(--t3)', fontSize: 13.5, marginBottom: 12 }}>You haven't enrolled in any course yet.</p>
           <Button href="/" size="sm" iconRight={<ArrowRight size={14} />}>Browse semesters</Button>

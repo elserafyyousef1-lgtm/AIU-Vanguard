@@ -3,7 +3,7 @@
 // ───────────────────────────────────────────────────────────
 // Canvas-style course modules: weeks → items (lecture/file/video/…).
 // Staff (owner/admin or assigned doctor/master/guider) can add weeks,
-// upload PDFs and PowerPoints (.pptx) — auto-indexed for the AI tutor
+// upload PDFs and PowerPoints (old and new) — auto-indexed for the AI tutor
 // via RAG — and add links.
 // Students get read-only access. Functional layout only — visual
 // polish is a later phase.
@@ -14,6 +14,7 @@ import { createClient } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNav } from '@/components/layout/SiteNav'
 import { COURSES } from '@/lib/data/courses'
+import { withExtension, MAX_COURSE_FILE_MB, COURSE_FILE_ACCEPT, COURSE_FILE_EXT, courseFileType, courseFilePath, uploadCourseFile, webUrl } from '@/lib/upload'
 import toast from 'react-hot-toast'
 import {
   Plus, Trash2, FileText, Video, Link as LinkIcon, BookOpen,
@@ -28,41 +29,43 @@ const ICON: Record<string, any> = {
 
 // What the AI tutor knows about an uploaded file (staff only).
 interface AiDoc { module_id: string | null; file_url: string | null; status: string; error: string | null; chunk_count: number | null }
-const isIndexable = (url?: string | null) => !!url && /\/storage\//.test(url) && /\.(pdf|pptx)(?:$|[?#])/i.test(url)
-
-const PPTX_MIME = 'application/vnd.openxmlformats-officedocument.presentationml.presentation'
+const isIndexable = (url?: string | null) => COURSE_FILE_EXT.test(courseFilePath(url) || '')
 
 export default function CourseModulesPage() {
   const params = useParams()
   const slug = String(params?.slug || '').toUpperCase()
   const supabase = createClient()
-  const { isAdmin, isStaff, myCourses, userId, loading: authLoading } = useAuth()
+  const { isStaff, userId, loading: authLoading } = useAuth()
 
   const [course, setCourse] = useState<{ id: string; code: string; title: string } | null>(null)
   const [weeks, setWeeks] = useState<any[]>([])
   const [modules, setModules] = useState<any[]>([])
   const [open, setOpen] = useState<Record<string, boolean>>({})
   const [loading, setLoading] = useState(true)
-  const [busy, setBusy] = useState(false)
+  const [failed, setFailed] = useState(false)     // a lost request is not "no such course" or "no weeks"
+  const [busy, setBusy] = useState<{ weekId: string; pct: number | null } | null>(null)   // the upload in progress
+  const [canManage, setCanManage] = useState(false)
 
   const [aiDocs, setAiDocs] = useState<AiDoc[]>([])
   const [indexing, setIndexing] = useState<Record<string, string>>({})   // module id → progress label
 
-  const canManage = isAdmin || myCourses.includes(slug)
   const canIndex = canManage && isStaff      // same roles the indexing route accepts
   const meta = COURSES[slug]
 
   const load = useCallback(async () => {
-    const { data: c } = await supabase.from('courses').select('id, code, title').eq('code', slug).single()
-    if (!c) { setLoading(false); return }
+    const { data: c, error: cErr } = await supabase.from('courses').select('id, code, title').eq('code', slug).maybeSingle()
+    if (!c) { setFailed(!!cErr); setLoading(false); return }
     setCourse(c as any)
-    const { data: w } = await supabase.from('weeks').select('*').eq('course_id', (c as any).id).order('order_index')
+    const { data: w, error: wErr } = await supabase.from('weeks').select('*').eq('course_id', (c as any).id).order('order_index')
     let m: any[] = []
     const ids = (w || []).map((x: any) => x.id)
     if (ids.length) {
-      const { data: md } = await supabase.from('modules').select('*').in('week_id', ids).order('order_index')
+      const { data: md, error: mErr } = await supabase.from('modules').select('*').in('week_id', ids).order('order_index')
+      if (mErr) { setFailed(true); setLoading(false); return }
       m = md || []
     }
+    setFailed(!!wErr)
+    if (wErr) { setLoading(false); return }
     setWeeks(w || [])
     setModules(m)
     const o: Record<string, boolean> = {}
@@ -72,6 +75,12 @@ export default function CourseModulesPage() {
   }, [slug])
 
   useEffect(() => { load() }, [load])
+
+  // Ask the database itself who may edit here, so nobody sees buttons that would be refused.
+  useEffect(() => {
+    if (!userId) { setCanManage(false); return }
+    supabase.rpc('has_cap', { p_course: slug, p_cap: 'structure' }).then(({ data }) => setCanManage(data === true))
+  }, [slug, userId])
 
   const loadAiDocs = useCallback(async () => {
     const { data } = await supabase.from('course_documents')
@@ -125,44 +134,54 @@ export default function CourseModulesPage() {
     toast.success('Week added.'); load()
   }
 
-  const delWeek = async (id: string) => {
-    if (!confirm('Delete this week and everything inside it?')) return
-    const { error } = await supabase.from('weeks').delete().eq('id', id)
-    if (error) return toast.error('Could not delete.')
-    load()
+  // Files live in storage, not in the table: remove the ones no other item still points to.
+  const dropFiles = async (urls: (string | null)[]) => {
+    const mine = [...new Set(urls)].filter((u): u is string => !!u && !!courseFilePath(u))
+    if (!mine.length) return
+    const { data, error } = await supabase.from('modules').select('file_url').in('file_url', mine)
+    if (error) return
+    const used = new Set((data || []).map((m: any) => m.file_url))
+    const paths = mine.filter(u => !used.has(u)).map(u => courseFilePath(u)!)
+    if (paths.length) await supabase.storage.from('course-materials').remove(paths)
   }
 
-  const delModule = async (id: string) => {
-    if (!confirm('Delete this item?')) return
-    const { error } = await supabase.from('modules').delete().eq('id', id)
-    if (error) return toast.error('Could not delete.')
-    load()
+  const delWeek = async (id: string) => {
+    if (!confirm('Delete this week, everything inside it and its files? This can’t be undone.')) return
+    const urls = modules.filter(m => m.week_id === id).map(m => m.file_url)
+    const { data, error } = await supabase.from('weeks').delete().eq('id', id).select('id')
+    if (error || !data?.length) return toast.error('Could not delete.')
+    await dropFiles(urls); load()
+  }
+
+  const delModule = async (m: any) => {
+    if (!confirm(courseFilePath(m.file_url) ? 'Delete this item and its file? This can’t be undone.' : 'Delete this item?')) return
+    const { data, error } = await supabase.from('modules').delete().eq('id', m.id).select('id')
+    if (error || !data?.length) return toast.error('Could not delete.')
+    await dropFiles([m.file_url]); load()
   }
 
   const uploadFile = async (weekId: string, file: File | null) => {
-    if (!file || !course) return
-    // Accept PDF and PowerPoint (.pptx). Some browsers leave File.type empty,
-    // so fall back to the filename extension.
-    const isPdf = file.type === 'application/pdf' || /\.pdf$/i.test(file.name)
-    const isPptx = file.type === PPTX_MIME || /\.pptx$/i.test(file.name)
-    if (!isPdf && !isPptx) return toast.error('Upload a PDF or a PowerPoint (.pptx).')
-    if (file.size > 20 * 1024 * 1024) return toast.error('Max 20 MB.')
-    setBusy(true)
+    if (!file || !course || busy) return
+    const contentType = courseFileType(file)
+    if (!contentType) return toast.error('Upload a PDF or a PowerPoint (.ppt, .pptx, .pps or .ppsx).')
+    if (file.size > MAX_COURSE_FILE_MB * 1024 * 1024) {
+      return toast.error(`This file is ${Math.ceil(file.size / 1024 / 1024)} MB and the limit is ${MAX_COURSE_FILE_MB} MB. Compress it or split it in two.`, { duration: 8000 })
+    }
+    setBusy({ weekId, pct: null })
+    const safe = withExtension(file.name, contentType).replace(/[^a-zA-Z0-9._-]/g, '_').slice(-120)
+    const path = `${course.id}/${Date.now()}-${safe}`
     try {
-      const safe = file.name.replace(/[^a-zA-Z0-9._-]/g, '_')
-      const path = `${course.id}/${Date.now()}-${safe}`
-      // Pass the resolved content-type explicitly (the storage bucket gates on it,
-      // and pptx files sometimes arrive with an empty File.type).
-      const contentType = isPptx ? PPTX_MIME : 'application/pdf'
-      const { error: upErr } = await supabase.storage.from('course-materials').upload(path, file, { contentType })
-      if (upErr) throw upErr
+      await uploadCourseFile(supabase, path, file, contentType, pct => setBusy({ weekId, pct }))
       const { data: pub } = supabase.storage.from('course-materials').getPublicUrl(path)
       const count = modules.filter(m => m.week_id === weekId).length
-      const title = file.name.replace(/\.(pdf|pptx)$/i, '')
+      const title = file.name.replace(COURSE_FILE_EXT, '')
       const { data: mod, error } = await supabase.from('modules')
         .insert({ week_id: weekId, title, type: 'file', file_url: pub.publicUrl, order_index: count, created_by: userId })
         .select().single()
-      if (error) throw error
+      if (error) {
+        await supabase.storage.from('course-materials').remove([path])   // no item points to it: don't leave it behind
+        throw error
+      }
       if (canIndex) {
         toast.success('Uploaded. Indexing for the AI tutor…')
         indexModule({ id: (mod as any).id, title, file_url: pub.publicUrl })   // runs in the background
@@ -171,20 +190,30 @@ export default function CourseModulesPage() {
       }
       load()
     } catch (e: any) {
-      toast.error(e?.message || 'Upload failed.')
+      console.error('[modules] upload failed', e)
+      toast.error('Upload failed. Check your connection and try again.')
     } finally {
-      setBusy(false)
+      setBusy(null)
     }
+  }
+
+  // null = cancelled or not a web address (already said so)
+  const askUrl = (label: string): string | null => {
+    const raw = prompt(label)
+    if (!raw?.trim()) return null
+    const url = webUrl(raw)
+    if (!url) toast.error('That is not a web address. Example: https://example.com')
+    return url
   }
 
   const addLink = async (weekId: string) => {
     const title = prompt('Item title:')
     if (!title?.trim()) return
-    const url = prompt('Link URL (https://...):')
-    if (!url?.trim()) return
+    const url = askUrl('Link URL (https://...):')
+    if (!url) return
     const count = modules.filter(m => m.week_id === weekId).length
     const { error } = await supabase.from('modules')
-      .insert({ week_id: weekId, title: title.trim(), type: 'link', file_url: url.trim(), order_index: count, created_by: userId })
+      .insert({ week_id: weekId, title: title.trim(), type: 'link', file_url: url, order_index: count, created_by: userId })
     if (error) return toast.error('Could not add.')
     toast.success('Added.'); load()
   }
@@ -199,13 +228,15 @@ export default function CourseModulesPage() {
   }
   const addVideo = async (weekId: string) => {
     const title = prompt('Video title:'); if (!title?.trim()) return
-    const url = prompt('Video URL (YouTube or Vimeo):'); if (!url?.trim()) return
-    addModule(weekId, { title: title.trim(), type: 'video', file_url: url.trim() })
+    const url = askUrl('Video URL (YouTube or Vimeo):'); if (!url) return
+    addModule(weekId, { title: title.trim(), type: 'video', file_url: url })
   }
   const addQuiz = async (weekId: string) => {
     const title = prompt('Quiz title:'); if (!title?.trim()) return
-    const url = prompt('Quiz link (optional — leave empty to skip):')
-    addModule(weekId, { title: title.trim(), type: 'quiz', file_url: url?.trim() || null })
+    const raw = prompt('Quiz link (optional — leave empty to skip):')?.trim()
+    const url = webUrl(raw)
+    if (raw && !url) { toast.error('That is not a web address, so the quiz was not added. Example: https://example.com'); return }
+    addModule(weekId, { title: title.trim(), type: 'quiz', file_url: url })
   }
   const addAssignment = async (weekId: string) => {
     const title = prompt('Assignment title:'); if (!title?.trim()) return
@@ -265,6 +296,14 @@ export default function CourseModulesPage() {
     )
   }
 
+  if (failed && !weeks.length) {
+    return (
+      <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}><SiteNav /><main style={{ maxWidth: 760, margin: '0 auto', padding: 40, color: 'var(--t2)' }}>
+        Could not load the course content.{' '}
+        <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+      </main></div>
+    )
+  }
   if (!course) {
     return (
       <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}>
@@ -283,7 +322,7 @@ export default function CourseModulesPage() {
           <h1 style={{ fontSize: 'clamp(22px,4vw,30px)', fontWeight: 800, color: 'var(--t)' }}>{course.title}</h1>
           <p style={{ color: 'var(--t2)', marginTop: 6, fontSize: 14 }}>
             {canManage
-              ? 'Add weeks and upload materials. PDFs and PowerPoints (.pptx) are auto-indexed so the AI tutor can answer from them.'
+              ? 'Add weeks and upload materials. PDFs and PowerPoints (old and new), up to 50 MB each, are auto-indexed so the AI tutor can answer from them.'
               : 'Course materials, organised by week.'}
           </p>
         </div>
@@ -318,8 +357,8 @@ export default function CourseModulesPage() {
                       ><GripVertical size={15} /></span>
                     )}
                     {isOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
-                    <span style={{ fontWeight: 700, color: 'var(--t)', flex: 1 }}>{w.title}</span>
-                    <span style={{ fontSize: 12, color: 'var(--t3)' }}>{items.length} items</span>
+                    <span style={{ fontWeight: 700, color: 'var(--t)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{w.title}</span>
+                    <span style={{ fontSize: 12, color: 'var(--t3)', flexShrink: 0 }}>{items.length} {items.length === 1 ? 'item' : 'items'}</span>
                     {canManage && <button onClick={(e) => { e.stopPropagation(); delWeek(w.id) }} style={iconBtn} title="Delete week"><Trash2 size={14} /></button>}
                   </div>
                   {isOpen && (
@@ -328,6 +367,7 @@ export default function CourseModulesPage() {
                       {items.map(m => {
                         const Icon = ICON[m.type] || FileText
                         const embed = m.type === 'video' ? videoEmbedUrl(m.file_url) : null
+                        const href = webUrl(m.file_url)
                         return (
                           <div key={m.id}>
                           <div
@@ -346,9 +386,9 @@ export default function CourseModulesPage() {
                               ><GripVertical size={14} /></span>
                             )}
                             <Icon size={16} style={{ color: meta?.color || 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-                            <div style={{ flex: 1, minWidth: 0 }}>
-                              {m.file_url && m.type !== 'video'
-                                ? <a href={m.file_url} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--t)', textDecoration: 'none', fontSize: 14 }}>{m.title}</a>
+                            <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                              {href && !embed
+                                ? <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--t)', textDecoration: 'none', fontSize: 14 }}>{m.title}</a>
                                 : <span style={{ color: 'var(--t)', fontSize: 14 }}>{m.title}</span>}
                               {m.body && <p style={{ fontSize: 12.5, color: 'var(--t3)', marginTop: 3, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{m.body}</p>}
                             </div>
@@ -357,7 +397,7 @@ export default function CourseModulesPage() {
                                 progress={indexing[m.id]} onIndex={() => indexModule(m)} />
                             )}
                             <span style={{ fontSize: 11, color: 'var(--t3)', textTransform: 'uppercase', flexShrink: 0, marginTop: 2 }}>{m.type}</span>
-                            {canManage && <button onClick={() => delModule(m.id)} style={iconBtn} title="Delete"><Trash2 size={13} /></button>}
+                            {canManage && <button onClick={() => delModule(m)} style={iconBtn} title="Delete"><Trash2 size={13} /></button>}
                           </div>
                           {embed && (
                             <div style={{ padding: '2px 12px 10px 42px' }}>
@@ -373,8 +413,8 @@ export default function CourseModulesPage() {
                       {canManage && (
                         <div style={{ display: 'flex', gap: 8, padding: '8px 12px 4px', flexWrap: 'wrap' }}>
                           <label style={{ ...btnGhost, cursor: busy ? 'wait' : 'pointer' }}>
-                            {busy ? <Loader2 size={14} className="animate-spin" /> : <Upload size={14} />} Upload PDF / PPTX
-                            <input type="file" accept={`application/pdf,.pptx,${PPTX_MIME}`} style={{ display: 'none' }} disabled={busy}
+                            {busy?.weekId === w.id ? <><Loader2 size={14} className="animate-spin" /> Uploading{busy?.pct == null ? "…" : ` ${busy.pct}%`}</> : <><Upload size={14} /> Upload PDF / PowerPoint</>}
+                            <input type="file" accept={COURSE_FILE_ACCEPT} style={{ display: 'none' }} disabled={!!busy}
                               onChange={e => { uploadFile(w.id, e.target.files?.[0] || null); e.target.value = '' }} />
                           </label>
                           <button onClick={() => addLink(w.id)} style={btnGhost}><LinkIcon size={14} /> Link</button>

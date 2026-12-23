@@ -5,8 +5,9 @@ import { useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import toast from 'react-hot-toast'
-import { Loader2, User, Phone, Mail, AtSign, Save, Bell, Volume2 } from 'lucide-react'
+import { Loader2, User, Phone, Mail, AtSign, Save, Bell, Volume2, Lock, Eye, EyeOff } from 'lucide-react'
 import { useUserStore } from '@/lib/store'
+import { InstallSetting } from '@/components/ui/InstallSetting'
 
 export default function SettingsPage() {
   const router = useRouter()
@@ -24,7 +25,16 @@ export default function SettingsPage() {
   const [authEmail, setAuthEmail] = useState('')
   const [googleLinked, setGoogleLinked] = useState(false)
   const [linking, setLinking] = useState(false)
-  const { settings, updateSettings } = useUserStore()
+  const [googleNote, setGoogleNote] = useState('')
+  const [contactFailed, setContactFailed] = useState(false)   // phone and email could not be read: do not save blanks over them
+  // Change password (only for accounts that sign in with a password)
+  const [hasPassword, setHasPassword] = useState(false)
+  const [curPw, setCurPw] = useState('')
+  const [newPw, setNewPw] = useState('')
+  const [newPw2, setNewPw2] = useState('')
+  const [showPw, setShowPw] = useState(false)
+  const [changingPw, setChangingPw] = useState(false)
+  const { settings, updateSettings, hydrateSettings } = useUserStore()
 
   useEffect(() => {
     const load = async () => {
@@ -34,9 +44,10 @@ export default function SettingsPage() {
       setAuthEmail(user.email || '')
       // Which login methods are attached to THIS account (so we can offer to link Google).
       setGoogleLinked((user.identities || []).some((i: any) => i.provider === 'google'))
+      setHasPassword((user.identities || []).some((i: any) => i.provider === 'email'))
       const { data } = await supabase
         .from('profiles')
-        .select('full_name, nickname, role, avatar_url, semester')
+        .select('full_name, nickname, role, avatar_url, semester, settings')
         .eq('id', user.id)
         .single()
       setFullName(data?.full_name || '')
@@ -44,14 +55,26 @@ export default function SettingsPage() {
       setRole((data as any)?.role || null)
       setAvatarUrl((data as any)?.avatar_url || null)
       setSemester((data as any)?.semester ?? null)
+      // This page does not use useAuth, so load the person's own switches here; otherwise the
+      // toggles below could show what the last person on this computer had chosen.
+      if (data) hydrateSettings((data as any).settings || {})
       // Contact info lives in the locked user_private table — read via secure RPC.
-      const { data: contact } = await supabase.rpc('my_contact')
+      const { data: contact, error: contactErr } = await supabase.rpc('my_contact')
+      setContactFailed(!!contactErr)
       const c = Array.isArray(contact) ? contact[0] : contact
       setPhone(c?.phone || '')
       setContactEmail(c?.contact_email || '')
       setLoading(false)
     }
     load()
+    // Back from Google without a connection (auth/callback).
+    const g = new URLSearchParams(window.location.search).get('google')
+    if (g) {
+      setGoogleNote(g === 'taken'
+        ? 'This Google account already belongs to another AIU Vanguard account. Choose a different one, or ask an admin to help.'
+        : 'Google was not connected. Please try again.')
+      window.history.replaceState(null, '', '/settings')
+    }
   }, [])
 
   const save = async () => {
@@ -65,7 +88,7 @@ export default function SettingsPage() {
     const ph = phone.trim()
     if (ph && !/^\+?[0-9\s-]{7,15}$/.test(ph)) { toast.error('Please enter a valid phone number.'); return }
     const em = contactEmail.trim()
-    if (em && !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(em)) { toast.error('Please enter a valid email.'); return }
+    if (em && (!/^[\w.+%'-]+@[a-z\d-]+(\.[a-z\d-]+)+$/i.test(em) || /\.\.|^\.|\.@/.test(em))) { toast.error('Please enter a valid email.'); return }
 
     setSaving(true)
     const { error } = await supabase.from('profiles').update({
@@ -73,7 +96,7 @@ export default function SettingsPage() {
       nickname: nick || null,
     }).eq('id', userId)
     // Contact info is written to the locked user_private table via secure RPC.
-    const { error: contactErr } = await supabase.rpc('update_my_contact', { p_phone: ph, p_contact_email: em })
+    const { error: contactErr } = contactFailed ? { error: null } : await supabase.rpc('update_my_contact', { p_phone: ph, p_contact_email: em })
     setSaving(false)
     if (error || contactErr) { toast.error('Could not save. Please try again.'); return }
     toast.success('Settings saved.')
@@ -96,6 +119,63 @@ export default function SettingsPage() {
     }
     // On success the browser redirects to Google, then back to /settings with Google linked.
   }
+
+  const changePassword = async (e: React.FormEvent) => {
+    e.preventDefault()
+    if (newPw.length < 8) { toast.error('The new password must be at least 8 characters.'); return }
+    if (newPw.length > 72) { toast.error('The new password can be at most 72 characters.'); return }
+    if (newPw !== newPw2) { toast.error('The two new passwords do not match.'); return }
+    if (newPw === curPw) { toast.error('The new password must be different from the current one.'); return }
+
+    setChangingPw(true)
+    try {
+      // Supabase does not ask for the old password itself, so prove it with a sign-in first:
+      // an open session on a shared computer must not be enough to take the account.
+      const { error: curErr } = await supabase.auth.signInWithPassword({ email: authEmail, password: curPw })
+      if (curErr) {
+        toast.error(curErr.status === 429 ? 'Too many tries. Wait a few minutes, then try again.'
+          : /invalid|credentials/i.test(curErr.message || '') ? 'The current password is wrong.'
+          : 'Could not check your current password. Please try again.')
+        return
+      }
+      const { error } = await supabase.auth.updateUser({ password: newPw })
+      if (error) {
+        toast.error(error.code === 'weak_password'
+          ? 'That password is too easy to guess. Choose a stronger one.'
+          : 'Your password was not changed. Please try again.')
+        return
+      }
+      setCurPw(''); setNewPw(''); setNewPw2(''); setShowPw(false)
+      toast.success('Password changed. Use the new one next time you sign in.')
+    } catch {
+      toast.error('Something went wrong. Please try again.')
+    } finally {
+      setChangingPw(false)
+    }
+  }
+
+  const pwField = (id: string, label: string, value: string, set: (v: string) => void, autoComplete: string, hint?: string) => (
+    <div style={{ marginBottom: 18 }}>
+      <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--t3)', marginBottom: 8 }}>
+        <Lock size={13} /> {label}
+      </label>
+      <input
+        id={id}
+        type={showPw ? 'text' : 'password'}
+        value={value}
+        onChange={e => set(e.target.value)}
+        autoComplete={autoComplete}
+        required
+        style={{
+          width: '100%', boxSizing: 'border-box',
+          background: 'var(--s3)', border: '1px solid var(--br)',
+          borderRadius: 12, padding: '11px 14px', color: 'var(--t)',
+          fontSize: 14, fontFamily: 'var(--font)', outline: 'none',
+        }}
+      />
+      {hint && <p style={{ fontSize: 12, color: 'var(--t3)', marginTop: 6 }}>{hint}</p>}
+    </div>
+  )
 
   const field = (label: string, icon: any, value: string, set: (v: string) => void, placeholder: string, hint?: string) => (
     <div style={{ marginBottom: 18 }}>
@@ -164,8 +244,12 @@ export default function SettingsPage() {
         <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginBottom: 22 }}>
           <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--t)', marginBottom: 6 }}>Contact</h2>
           <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 18 }}>Private — visible only to you.</p>
+          {contactFailed ? (
+            <p style={{ fontSize: 13.5, color: 'var(--t2)', lineHeight: 1.6 }}>Your phone and email could not be loaded. Reload the page to see or change them.</p>
+          ) : (<>
           {field('Phone', <Phone size={13} />, phone, setPhone, '+20 1X XXX XXXX')}
           {field('Email', <Mail size={13} />, contactEmail, setContactEmail, 'you@gmail.com', 'Signed up with a student ID? Add your email here so you can receive notifications.')}
+          </>)}
         </section>
 
         <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginBottom: 22 }}>
@@ -187,6 +271,7 @@ export default function SettingsPage() {
             )}
           </div>
 
+          {googleNote && <p role="alert" style={{ fontSize: 13, color: '#f59e0b', marginTop: 12, lineHeight: 1.6 }}>{googleNote}</p>}
           {!googleLinked && authEmail.toLowerCase().endsWith('@aiu.edu.eg') && /@(gmail|googlemail)\.com$/i.test(contactEmail.trim()) && (
             <p style={{ fontSize: 12.5, color: '#38bdf8', marginTop: 12, lineHeight: 1.5 }}>
               You saved a Google email. Tap <b>Connect</b> once (while signed in with your student ID) so that logging in with Google opens <b>this</b> account — never a new one.
@@ -201,7 +286,7 @@ export default function SettingsPage() {
             settings.notifications !== false, () => updateSettings({ notifications: !(settings.notifications !== false) }))}
           {toggleRow('Sound', 'Play a sound for new activity', <Volume2 size={15} />,
             settings.sound !== false, () => updateSettings({ sound: !(settings.sound !== false) }))}
-          {toggleRow('Email notifications', "Emails for messages, grades & course updates when you're offline", <Mail size={15} />,
+          {toggleRow('Email notifications', 'Emails for messages, posts, grades and new course material', <Mail size={15} />,
             settings.emailNotifications !== false, () => updateSettings({ emailNotifications: !(settings.emailNotifications !== false) }))}
         </section>
 
@@ -214,6 +299,35 @@ export default function SettingsPage() {
             border: 'none', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)',
           }}
         >{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save changes</button>
+
+        {/* Below "Save changes" on purpose: the password has its own button and is not part of that save. */}
+        {hasPassword && (
+          <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginTop: 28 }}>
+            <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--t)', marginBottom: 6 }}>Change password</h2>
+            <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 18, lineHeight: 1.5 }}>
+              {googleLinked
+                ? 'For signing in with your student ID.'
+                : 'For signing in with your student ID. Connect Google above as a backup, in case you ever forget it.'}
+            </p>
+            <form onSubmit={changePassword}>
+              {/* Tells password managers which saved login to update; it matches what is typed on the login page. */}
+              <input type="text" autoComplete="username" value={authEmail.replace(/@aiu\.edu\.eg$/i, '')} readOnly hidden />
+              {pwField('current-password', 'Current password', curPw, setCurPw, 'current-password')}
+              {pwField('new-password', 'New password', newPw, setNewPw, 'new-password', 'At least 8 characters.')}
+              {pwField('new-password-repeat', 'New password again', newPw2, setNewPw2, 'new-password')}
+              <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
+                <button type="submit" disabled={changingPw} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 12, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 14, fontWeight: 700, cursor: changingPw ? 'wait' : 'pointer', fontFamily: 'var(--font)' }}>
+                  {changingPw ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />} Change password
+                </button>
+                <button type="button" onClick={() => setShowPw(v => !v)} aria-pressed={showPw} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '11px 14px', borderRadius: 12, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }}>
+                  {showPw ? <EyeOff size={15} /> : <Eye size={15} />} {showPw ? 'Hide passwords' : 'Show passwords'}
+                </button>
+              </div>
+            </form>
+          </section>
+        )}
+
+        <div style={{ marginTop: 22 }}><InstallSetting /></div>
       </main>
     </div>
   )

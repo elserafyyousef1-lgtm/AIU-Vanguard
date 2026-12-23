@@ -77,13 +77,17 @@ export function SubmissionModal({
       }
       const payload = { file_url: path, file_name: fname, text_answer: text.trim() || null, is_late: pastDue }
       const res = submission?.id
-        ? await supabase.from('submissions').update(payload).eq('id', submission.id)
-        : await supabase.from('submissions').insert({ assignment_id: assignment.id, student_id: studentId, ...payload })
+        ? await supabase.from('submissions').update(payload).eq('id', submission.id).select('is_late').maybeSingle()
+        : await supabase.from('submissions').insert({ assignment_id: assignment.id, student_id: studentId, ...payload }).select('is_late').maybeSingle()
       if (res.error) throw res.error
-      toast.success(pastDue ? 'Submitted (late).' : 'Submitted!')
+      if (!res.data) throw new Error('Could not submit. Please try again.')   // refused without an error: 0 rows
+      // The database decides what is late (this device's clock can be wrong), so say what it stored.
+      toast.success(res.data.is_late ? 'Submitted (late).' : 'Submitted!')
       onSaved()
     } catch (e: any) {
-      toast.error(e?.message || 'Could not submit. Please try again.')
+      // P0001 = the database refused it (not open yet / deadline passed); that text is written for the student.
+      // Any other database code is an internal message, so it gets the general text.
+      toast.error(e?.code && e.code !== 'P0001' ? 'Could not submit. Please try again.' : e?.message || 'Could not submit. Please try again.')
     } finally {
       setBusy(false)
     }

@@ -4,6 +4,7 @@ import { Toaster } from 'react-hot-toast'
 import { AmbientBackdrop } from '@/components/layout/AmbientBackdrop'
 import { ErrorOverlay } from '@/components/ui/ErrorOverlay'
 import { ErrorReporterMount } from '@/components/ui/ErrorReporterMount'
+import { ServiceWorker } from '@/components/ui/ServiceWorker'
 import '@/styles/globals.css'
 
 export const metadata: Metadata = {
@@ -12,6 +13,7 @@ export const metadata: Metadata = {
   keywords: ['AIU', 'Alamein', 'CS', 'Computer Science', 'Study', 'Database Systems', 'Differential Equations'],
   authors: [{ name: 'Yousef Elserafy' }],
   robots: 'index, follow',
+  appleWebApp: { capable: true, title: 'Vanguard', statusBarStyle: 'black' },
   openGraph: {
     type: 'website',
     title: 'AIU Vanguard',
@@ -31,6 +33,8 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
   return (
     <html lang="en" className="dark">
       <head>
+        {/* The browser offers to install only once, often before React has loaded: keep the offer for the Install button. */}
+        <script dangerouslySetInnerHTML={{ __html: "addEventListener('beforeinstallprompt',function(e){e.preventDefault();window.__installEvent=e;dispatchEvent(new Event('aiu-installable'))})" }} />
         <link rel="preconnect" href="https://fonts.googleapis.com" />
         <link rel="preconnect" href="https://fonts.gstatic.com" crossOrigin="anonymous" />
         <link
@@ -41,6 +45,7 @@ export default function RootLayout({ children }: { children: React.ReactNode }) 
       <body>
         <ErrorOverlay />
         <ErrorReporterMount />
+        <ServiceWorker />
         <AmbientBackdrop />
         {children}
         <Toaster

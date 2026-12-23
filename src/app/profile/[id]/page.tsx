@@ -8,6 +8,7 @@
 import { useEffect, useState } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { createClient } from '@/lib/supabase/client'
+import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import toast from 'react-hot-toast'
@@ -36,7 +37,7 @@ export default function ProfilePage() {
   const params = useParams()
   const router = useRouter()
   const profileId = params?.id as string
-  const { userId, isStudent, profile: myProfile, isAdmin, role: myRole, loading: authLoading } = useAuth()
+  const { userId, profile: myProfile, isAdmin, role: myRole, loading: authLoading } = useAuth()
   const supabase = createClient()
 
   const handleLogout = async () => { await supabase.auth.signOut(); toast.success('Logged out'); router.push('/'); router.refresh() }
@@ -77,7 +78,6 @@ export default function ProfilePage() {
   }, [profileId])
 
   const isSelf = userId === profileId
-  const targetIsStaff = ['owner', 'admin', 'doctor'].includes(profile?.role)
 
   const saveBio = async () => {
     // Light validation: LinkedIn must be empty or a linkedin.com URL
@@ -202,22 +202,12 @@ export default function ProfilePage() {
     setProfile((p: any) => ({ ...p, certificates: next }))
   }
 
-  // Open (or create) a conversation with this staff member
+  // Open (or create) our conversation
   const messageThem = async () => {
     if (!userId) { router.push('/login?redirect=/profile/' + profileId); return }
-    // Try to find existing conversation
-    const { data: existing } = await supabase
-      .from('conversations')
-      .select('id')
-      .eq('student_id', userId)
-      .eq('staff_id', profileId)
-      .maybeSingle()
-    if (existing) { router.push('/messages'); return }
-    const { error } = await supabase
-      .from('conversations')
-      .insert({ student_id: userId, staff_id: profileId })
-    if (error) { toast.error('Could not start the conversation.'); return }
-    router.push('/messages')
+    const { id, error } = await openConversation(supabase, userId, profileId)
+    if (!id) { toast.error(error || 'Could not start the conversation.'); return }
+    router.push(`/messages?c=${id}`)
   }
 
   if (loading) {
@@ -527,8 +517,8 @@ export default function ProfilePage() {
                 }}
               ><Pencil size={15} /> Edit bio</button>
             )}
-            {/* A student can message a staff member */}
-            {!isSelf && targetIsStaff && isStudent && (
+            {/* Anyone can message anyone */}
+            {!isSelf && (
               <button
                 onClick={messageThem}
                 style={{

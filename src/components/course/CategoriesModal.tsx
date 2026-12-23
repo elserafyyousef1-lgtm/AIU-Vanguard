@@ -43,10 +43,10 @@ export function CategoriesModal({ courseId, onClose, onSaved }: { courseId: stri
     if (isNaN(w) || w < 0 || w > 100) return toast.error('Weight must be between 0 and 100.')
     setBusy(i)
     const res = c.id
-      ? await supabase.from('grade_categories').update({ name: c.name.trim(), weight_percent: w }).eq('id', c.id)
-      : await supabase.from('grade_categories').insert({ course_id: courseId, name: c.name.trim(), weight_percent: w, order_index: i })
+      ? await supabase.from('grade_categories').update({ name: c.name.trim(), weight_percent: w }).eq('id', c.id).select('id')
+      : await supabase.from('grade_categories').insert({ course_id: courseId, name: c.name.trim(), weight_percent: w, order_index: i }).select('id')
     setBusy(null)
-    if (res.error) return toast.error('Could not save — check your permissions.')
+    if (res.error || !res.data?.length) return toast.error('Could not save — check your permissions.')
     toast.success('Saved.'); onSaved(); load()
   }
 
@@ -55,9 +55,9 @@ export function CategoriesModal({ courseId, onClose, onSaved }: { courseId: stri
     if (!c.id) { setCats(cs => cs.filter((_, j) => j !== i)); return }
     if (!confirm('Delete this category? Its assignments become uncategorized and stop counting toward the weighted final.')) return
     setBusy(i)
-    const { error } = await supabase.from('grade_categories').delete().eq('id', c.id)
+    const { data, error } = await supabase.from('grade_categories').delete().eq('id', c.id).select('id')
     setBusy(null)
-    if (error) return toast.error('Could not delete.')
+    if (error || !data?.length) return toast.error('Could not delete.')
     toast.success('Category deleted.'); onSaved(); load()
   }
 

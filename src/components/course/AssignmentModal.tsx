@@ -97,11 +97,11 @@ export function AssignmentModal({
     setBusy(true)
     const { data: { user } } = await supabase.auth.getUser()
     const res = isEdit
-      ? await supabase.from('assignments').update(payload).eq('id', assignment!.id as string)
-      : await supabase.from('assignments').insert({ course_id: courseId, created_by: user?.id, ...payload })
+      ? await supabase.from('assignments').update(payload).eq('id', assignment!.id as string).select('id')
+      : await supabase.from('assignments').insert({ course_id: courseId, created_by: user?.id, ...payload }).select('id')
     setBusy(false)
 
-    if (res.error) { toast.error('Could not save (check your permissions).'); return }
+    if (res.error || !res.data?.length) { toast.error('Could not save (check your permissions).'); return }
     toast.success(isEdit ? 'Assignment saved.' : published ? 'Assignment created & published.' : 'Assignment saved as draft.')
     onSaved()
   }

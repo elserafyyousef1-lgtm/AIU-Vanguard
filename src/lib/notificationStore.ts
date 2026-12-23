@@ -8,13 +8,13 @@
 // every navigation → the sound played just from moving around the site; plus duplicate
 // realtime channels during route transitions and a wasted fetch per page.
 //
-// Now: ONE fetch + ONE realtime subscription + ONE seen-ids memory for the whole tab.
+// Now: ONE fetch + ONE realtime subscription + ONE memory of the newest one for the whole tab.
 // Sound fires ONLY when a genuinely new notification row arrives (never on mount/reload
 // of the list itself). Components subscribe for re-renders; mutations (mark read/delete)
 // call the exported reload.
 // ───────────────────────────────────────────────────────────
-import { createClient } from '@/lib/supabase/client'
-import { playSound } from '@/lib/sound'
+import { createClient, liveTopic } from '@/lib/supabase/client'
+import { playSound, playOpeningVoice } from '@/lib/sound'
 import { useUserStore } from '@/lib/store'
 
 export interface Notif {
@@ -32,7 +32,15 @@ export interface Notif {
 }
 
 // Important events get the "Attention survivor…" voice; everything else gets the soft ding.
-const IMPORTANT_TYPES = ['promotion', 'material', 'assignment', 'grade_released']
+const IMPORTANT_TYPES = ['system_update', 'promotion', 'material', 'assignment', 'grade_released']
+const VOICE_GAP_MS = 120_000   // several important things at once = one voice, not a chorus
+let lastVoice = 0
+/** localStorage key that says "this device already heard the voice for this notification". */
+export const voiceKey = (n: { id: string; type: string }) => `aiu-${n.type === 'welcome' ? 'welcome' : 'update'}-${n.id}`
+
+/** The welcome of somebody who registered within the last hour: they hear the welcome, never the update voice. */
+export const freshWelcome = (list: Notif[]) =>
+  list.find(n => n.type === 'welcome' && Date.now() - new Date(n.created_at).getTime() < 3_600_000)
 
 type Listener = (event: 'update' | 'fresh') => void
 
@@ -41,7 +49,12 @@ let badgeSeen = false
 let userId: string | null = null
 let channel: any = null
 let starting = false
-let seenIds: Set<string> | null = null
+let loaded = false               // the first real list has arrived
+let newestAt = ''                // created_at of the newest row seen so far
+let retry: ReturnType<typeof setTimeout> | undefined
+let retryIn = 3000
+let limit = 30
+let hasMore = false
 const listeners = new Set<Listener>()
 
 const emit = (event: 'update' | 'fresh') => listeners.forEach(fn => fn(event))
@@ -50,8 +63,12 @@ export function getNotifications(): Notif[] { return items }
 export function isBadgeSeen(): boolean { return badgeSeen }
 // True once the FIRST real fetch has resolved — lets the bell show a skeleton instead of
 // flashing "No notifications yet" before data arrives.
-export function notificationsLoaded(): boolean { return seenIds !== null }
+export function notificationsLoaded(): boolean { return loaded }
 export function markBadgeSeen() { badgeSeen = true; emit('update') }
+export function hasOlderNotifications(): boolean { return hasMore }
+export async function loadOlderNotifications() { limit += 30; await reloadNotifications() }
+
+const alertsOn = () => useUserStore.getState().settings.notifications !== false
 
 export function subscribeNotifications(fn: Listener): () => void {
   listeners.add(fn)
@@ -75,29 +92,49 @@ export async function reloadNotifications() {
     .select(`*, actor:actor_id (full_name, avatar_url), post:post_id (course_tag)`)
     .eq('user_id', uid)
     .order('created_at', { ascending: false })
-    .limit(30)
-  const next: Notif[] = (data as any) || []
+    .limit(limit + 1)
+  if (!data) {          // a failed request must not wipe the list
+    if (!loaded) { clearTimeout(retry); retry = setTimeout(() => { void reloadNotifications() }, retryIn); retryIn = Math.min(retryIn * 2, 60_000) }
+    return
+  }
+  hasMore = data.length > limit
+  const next: Notif[] = (data as any[]).slice(0, limit)
 
-  if (seenIds === null) {
+  if (!loaded) {
     // First REAL load for this tab — remember what exists, never sound for it.
-    seenIds = new Set(next.map(n => n.id))
+    loaded = true; retryIn = 3000
+    newestAt = next[0]?.created_at ?? ''
     items = next
     emit('update')
     return
   }
 
-  const fresh = next.filter(n => !n.read_at && n.type !== 'welcome' && !seenIds!.has(n.id))
-  next.forEach(n => seenIds!.add(n.id))
+  // "Fresh" = arrived after everything we had. (Older rows show up too, when the list is extended or
+  // when a deletion makes room; those are not news. A second chat message renews its entry: same id, new time.)
+  const fresh = next.filter(n => !n.read_at && n.type !== 'welcome' && n.created_at > newestAt)
+  if (next[0] && next[0].created_at > newestAt) newestAt = next[0].created_at
   items = next
-  if (fresh.length > 0) {
-    if (useUserStore.getState().settings.notifications !== false) {
-      playSound(fresh.some(n => IMPORTANT_TYPES.includes(n.type)) ? 'notify' : 'ding')
-    }
+  if (fresh.length > 0 && alertsOn()) {
+    const update = freshWelcome(next) ? undefined : fresh.find(n => n.type === 'system_update')
+    const voice = fresh.some(n => IMPORTANT_TYPES.includes(n.type) && (n.type !== 'system_update' || update)) && Date.now() - lastVoice > VOICE_GAP_MS
+    if (voice || update) lastVoice = Date.now()
+    if (update) playOpeningVoice('notify', voiceKey(update))   // waits for a tap if sound is not allowed yet
+    else playSound(voice ? 'notify' : 'ding')
     badgeSeen = false
     emit('fresh') // bell shakes on this
   } else {
     emit('update')
   }
+}
+
+let watching = false
+// A phone that slept or lost its connection misses the live events, so catch up when it is back.
+function watchReturn() {
+  if (watching) return
+  watching = true
+  const back = () => { if (userId && document.visibilityState === 'visible') void reloadNotifications() }
+  document.addEventListener('visibilitychange', back)
+  window.addEventListener('online', back)
 }
 
 /**
@@ -118,20 +155,23 @@ export async function ensureNotifications() {
     if (userId && userId !== uid) {
       // account switch — drop the old user's state + channel
       if (channel) { supabase.removeChannel(channel); channel = null }
-      items = []; seenIds = null; badgeSeen = false
+      clearTimeout(retry); items = []; loaded = false; badgeSeen = false; newestAt = ''; limit = 30; hasMore = false
     }
     userId = uid
+    watchReturn()
 
     if (!channel) {
       channel = supabase
-        .channel('notif-rt')
+        .channel(liveTopic('notif-rt'))
         .on('postgres_changes',
           // '*' (not just INSERT) so read/delete done in another tab or device sync here too.
           // reloadNotifications() only sounds for genuinely-new unseen ids, so UPDATE/DELETE
           // can never re-trigger the ding.
           { event: '*', schema: 'public', table: 'notifications', filter: `user_id=eq.${uid}` },
           () => { void reloadNotifications() })
-        .subscribe()
+        .subscribe((status: string) => {
+          if (status === 'SUBSCRIBED' && loaded) void reloadNotifications()   // reconnected
+        })
       await reloadNotifications()
     }
   } finally {

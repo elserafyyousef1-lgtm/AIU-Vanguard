@@ -14,11 +14,13 @@ import { Menu, Command, ChevronDown, UserCircle, Settings, LogOut } from 'lucide
 import { useUIStore } from '@/lib/store'
 import { OnlineCounter } from '@/components/ui/OnlineCounter'
 import { NotificationBell } from '@/components/ui/NotificationBell'
+import { InstallBar } from '@/components/ui/InstallBar'
 import { CommandPalette } from '@/components/ui/CommandPalette'
 import { VanguardAI } from '@/components/ai/VanguardAI'
 import { Dropdown } from '@/components/ui/Dropdown'
 import { Button } from '@/components/ui/Button'
 import { MobileDrawer } from './MobileDrawer'
+import { goOnline } from '@/lib/presence'
 import {
   mainNavLinks, accountLinks,
   setNavAuthSnapshot, getNavAuthSnapshot, clearNavAuthSnapshot, type NavUser,
@@ -47,6 +49,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
     if (user) setNavAuthSnapshot(user, isAdmin)
     else if (loading === false) clearNavAuthSnapshot()
   }, [user, isAdmin, loading])
+  useEffect(() => { if (user?.id) void goOnline(user.id) }, [user?.id])
   const snap = getNavAuthSnapshot()
   const resolvedNoUser = !user && loading === false
   const effUser: NavUser | null = user ?? (resolvedNoUser ? null : snap?.user ?? null)
@@ -75,6 +78,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
 
   return (
     <>
+      <InstallBar />
       <nav className="sitenav" aria-label="Primary">
         {/* Brand */}
         <Link href={authed ? '/dashboard' : '/'} className="sitenav-brand">

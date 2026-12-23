@@ -3,6 +3,7 @@
 import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useUIStore } from '@/lib/store'
+import { createClient } from '@/lib/supabase/client'
 import { Search } from 'lucide-react'
 
 const COMMANDS = [
@@ -14,15 +15,22 @@ const COMMANDS = [
   { label:'⚙️ Settings', path:'/settings', group:'Account' },
 ]
 
+// Ignore case and spaces, so "cse 261" finds CSE261.
+const norm = (s: string) => s.toLowerCase().replace(/\s+/g, '')
+
 export function CommandPalette() {
   const { cmdOpen, setCmdOpen } = useUIStore()
   const [query, setQuery] = useState('')
   const [selected, setSelected] = useState(0)
+  const [courses, setCourses] = useState<typeof COMMANDS | null>(null)   // null = not loaded yet
+  const [loadFailed, setLoadFailed] = useState(false)
   const inputRef = useRef<HTMLInputElement>(null)
   const router = useRouter()
 
-  const filtered = query
-    ? COMMANDS.filter(c => c.label.toLowerCase().includes(query.toLowerCase()))
+  // Courses join the list once something is typed; the empty box keeps showing the pages.
+  const q = norm(query)
+  const filtered = q
+    ? [...COMMANDS, ...(courses || [])].filter(c => norm(c.label).includes(q))
     : COMMANDS
 
   useEffect(() => {
@@ -32,6 +40,17 @@ export function CommandPalette() {
       setTimeout(() => inputRef.current?.focus(), 50)
     }
   }, [cmdOpen])
+
+  // Published courses, loaded the first time the box opens (tried again on the next open if it fails).
+  useEffect(() => {
+    if (!cmdOpen || courses) return
+    setLoadFailed(false)
+    createClient().from('courses').select('code, title').eq('published', true).order('code')
+      .then(({ data, error }) => {
+        if (error) { setLoadFailed(true); return }
+        setCourses((data || []).map(c => ({ label: `📘 ${c.code} — ${c.title}`, path: `/courses/${c.code}`, group: 'Courses' })))
+      })
+  }, [cmdOpen, courses])
 
   useEffect(() => {
     if (!cmdOpen) return
@@ -83,7 +102,7 @@ export function CommandPalette() {
             ref={inputRef}
             value={query}
             onChange={e => { setQuery(e.target.value); setSelected(0) }}
-            placeholder="Search topics, lectures, pages..."
+            placeholder="Search courses and pages..."
             style={{
               flex:1, background:'none', border:'none', outline:'none',
               color:'var(--t)', fontSize:15, fontFamily:'var(--font)',
@@ -101,7 +120,8 @@ export function CommandPalette() {
         <div style={{ maxHeight:320, overflowY:'auto', padding:'8px 0' }}>
           {filtered.length === 0 ? (
             <div style={{ padding:'20px', textAlign:'center', color:'var(--t3)', fontSize:13 }}>
-              No results found
+              {loadFailed ? 'Could not load the courses. Close this box and try again.'
+                : courses ? 'No results found' : 'Loading courses…'}
             </div>
           ) : (
             groups.map(group => (

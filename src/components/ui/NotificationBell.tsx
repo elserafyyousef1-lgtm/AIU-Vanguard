@@ -12,27 +12,47 @@ import { createPortal } from 'react-dom'
 import { createClient } from '@/lib/supabase/client'
 import { Z } from '@/lib/z'
 import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles } from 'lucide-react'
-import { playSound } from '@/lib/sound'
+import { playOpeningVoice } from '@/lib/sound'
+import { UPDATE } from '@/lib/data/updates'
+import { useUserStore } from '@/lib/store'
 import {
   type Notif, getNotifications, isBadgeSeen, markBadgeSeen, notificationsLoaded,
   subscribeNotifications, ensureNotifications, reloadNotifications, removeNotificationLocal,
+  hasOlderNotifications, loadOlderNotifications, voiceKey, freshWelcome,
 } from '@/lib/notificationStore'
 import { Skeleton } from '@/components/ui/Skeleton'
 
 const AI_CREDIT_TEXT = 'رصيد الـ AI المدفوع خلص. الموقع شغال على المجاني لحد ما تشحن. دوس هنا للشحن.'
 
-const typeText = (t: string, meta?: string | null) => {
+const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
+  ? 'إيميلات الموقع واقفة: Brevo قافل على عناوين السيرفر. دوس هنا واقفل خاصية حظر العناوين.'
+  : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
+
+// Notices from the system itself: Arabic, no person's name in front.
+const isNotice = (n: Notif) => n.meta === 'ai_credit' || n.type === 'email_down' || n.type === 'system_update'
+// News with nobody behind it: the sentence stands alone.
+const noName = (n: Notif) => isNotice(n) || ['welcome', 'new_course', 'new_semester'].includes(n.type)
+  || (!n.actor_id && ['course_assigned', 'role_changed', 'promotion'].includes(n.type))
+const cap = (s?: string | null) => (s ? s[0].toUpperCase() + s.slice(1) : '')
+
+const typeText = (t: string, meta?: string | null, hasActor = true) => {
   switch (t) {
     case 'like': return 'liked your post'
     case 'comment': return 'commented on your post'
     case 'reply': return 'replied to your comment'
     case 'message': return meta === 'ai_credit' ? AI_CREDIT_TEXT : 'sent you a message'
     case 'post': return 'shared a new post'
-    case 'promotion': return 'promoted you to a new role 🎉'
+    case 'promotion': return `${hasActor ? 'promoted you to' : 'You are now'} ${meta ? cap(meta) : 'a new role'} 🎉`
+    case 'role_changed': return `${hasActor ? 'changed your role to' : 'Your role is now'} ${cap(meta) || 'Student'}`
+    case 'new_course': return `New course open for enrollment: ${meta || ''}`
+    case 'new_semester': return `New semester added: ${meta || ''}`
+    case 'system_update': return UPDATE.short
+    case 'spider_reply': return `answered the spider: ${meta || ''}`
     case 'teach_request': return `requested to teach ${meta || 'a course'}`
     case 'teach_approved': return `approved your request to teach ${meta || ''}`.trim()
     case 'teach_rejected': return `declined your request to teach ${meta || ''}`.trim()
-    case 'course_assigned': return `assigned you to ${meta || 'a course'}`
+    case 'course_assigned': return hasActor ? `assigned you to ${meta || 'a course'}` : `New on AIU Vanguard: ${meta || 'a course'}`
+    case 'email_down': return EMAIL_DOWN_TEXT(meta)
     case 'enroll_removed': return `removed you from ${meta || 'a course'}`
     case 'enroll_moved': return `moved you to ${meta || 'another course'}`
     case 'enroll_updated': return `updated your enrollment in ${meta || 'a course'}`
@@ -51,8 +71,14 @@ const typeIcon = (t: string) => {
     case 'comment': return <MessageCircle size={13} color="var(--accent)" />
     case 'reply': return <CornerUpLeft size={13} color="var(--accent)" />
     case 'message': return <Mail size={13} color="#10b981" />
+    case 'email_down': return <Mail size={13} color="#ef4444" />
     case 'post': return <Megaphone size={13} color="var(--accent)" />
     case 'promotion': return <Award size={13} color="#f59e0b" />
+    case 'role_changed': return <UserCog size={13} color="var(--accent)" />
+    case 'new_course': return <BookOpen size={13} color="#10b981" />
+    case 'new_semester': return <GraduationCap size={13} color="#10b981" />
+    case 'spider_reply': return <CornerUpLeft size={13} color="var(--accent)" />
+    case 'system_update': return <Sparkles size={13} color="#f59e0b" />
     case 'teach_request': return <GraduationCap size={13} color="#f59e0b" />
     case 'teach_approved': return <GraduationCap size={13} color="#10b981" />
     case 'teach_rejected': return <GraduationCap size={13} color="#ef4444" />
@@ -87,10 +113,11 @@ export function NotificationBell() {
   const supabase = createClient()
   const [open, setOpen] = useState(false)
   const [shake, setShake] = useState(false)
+  const [older, setOlder] = useState(false)
+  const [top, setTop] = useState(62)
   const [, force] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
   const panelRef = useRef<HTMLDivElement>(null)
-  const welcomePlayed = useRef(false)
   // Portal target captured once on the client — avoids re-reading document.body each render
   const [portalEl, setPortalEl] = useState<HTMLElement | null>(null)
   useEffect(() => { setPortalEl(document.body) }, [])
@@ -112,24 +139,31 @@ export function NotificationBell() {
     return unsub
   }, [])
 
-  // Play the welcome fanfare EXACTLY ONCE per user — the very first time they ever sign in.
-  // Keyed by the welcome notification's id in localStorage (persists across browser sessions),
-  // so re-opening the site or logging in again never replays it — even if the user never
-  // clicked the welcome notification to mark it read. (sessionStorage would replay each session.)
+  // The one voice heard on opening the site, once per device:
+  //   • first ever sign-in → the welcome fanfare (only while the account is new, so a second phone
+  //     months later does not play it);
+  //   • otherwise an unread system update → "Attention survivor, the system has been updated".
+  // A new student never hears both: while the welcome is fresh, the update stays silent.
+  const alerts = useUserStore(st => st.settings.notifications !== false)
   useEffect(() => {
-    if (welcomePlayed.current) return
-    const w = items.find(n => n.type === 'welcome' && !n.read_at)
-    if (!w) return
-    welcomePlayed.current = true
-    try {
-      const key = `aiu-welcome-${w.id}`
-      if (typeof localStorage !== 'undefined') {
-        if (localStorage.getItem(key)) return // already heard on this browser — never again
-        localStorage.setItem(key, '1')
-      }
-    } catch { /* ignore */ }
-    playSound('welcome')
-  }, [items])
+    if (!alerts) return
+    const w = freshWelcome(items)
+    if (w) {
+      if (!w.read_at) playOpeningVoice('welcome', voiceKey(w))
+      return
+    }
+    const u = items.find(n => n.type === 'system_update' && !n.read_at)
+    if (u) playOpeningVoice('notify', voiceKey(u))
+  }, [items, alerts])
+
+  // Keep the panel right under the bell: the install bar above the menu pushes the bell down until you scroll.
+  useEffect(() => {
+    if (!open) return
+    const place = () => { const r = wrapRef.current?.getBoundingClientRect(); if (r) setTop(Math.round(r.bottom + 11)) }
+    place()
+    window.addEventListener('scroll', place, { passive: true }); window.addEventListener('resize', place)
+    return () => { window.removeEventListener('scroll', place); window.removeEventListener('resize', place) }
+  }, [open])
 
   // Close dropdown on outside click
   useEffect(() => {
@@ -151,7 +185,7 @@ export function NotificationBell() {
     const reload = () => { void reloadNotifications() }
     // deep link to the source
     if (n.type === 'teach_request') { router.push('/admin'); reload(); return }
-    if (['teach_approved','teach_rejected','course_assigned','enroll_removed','enroll_moved','enroll_updated','profile_updated','promotion'].includes(n.type)) {
+    if (['teach_approved','teach_rejected','course_assigned','enroll_removed','enroll_moved','enroll_updated','profile_updated','promotion','role_changed'].includes(n.type)) {
       router.push('/dashboard'); reload(); return
     }
     if (n.type === 'material') {
@@ -165,8 +199,17 @@ export function NotificationBell() {
       reload(); return
     }
     if (n.type === 'welcome') { router.push('/dashboard'); reload(); return }
+    if (n.type === 'system_update') { router.push('/updates'); reload(); return }
+    if (n.type === 'new_course') { const code = (n.meta || '').split(':')[0].trim().toLowerCase(); router.push(code ? `/courses/${code}` : '/courses'); reload(); return }
+    if (n.type === 'spider_reply') { window.dispatchEvent(new Event('aiu-open-spider')); if (location.pathname !== '/dashboard') router.push('/dashboard#spider'); reload(); return }
+    if (n.type === 'new_semester') { router.push('/courses'); reload(); return }
+    if (n.type === 'email_down') { window.open(n.meta === 'ip' ? 'https://app.brevo.com/security/authorised_ips' : 'https://app.brevo.com', '_blank', 'noopener'); reload(); return }
     if (n.type === 'message' && n.meta === 'ai_credit') { window.open('https://platform.claude.com/settings/billing', '_blank', 'noopener'); reload(); return }
-    if (n.type === 'message') router.push(n.conversation_id ? `/messages?c=${n.conversation_id}` : '/messages')
+    if (n.type === 'message') {
+      // Already on Messages: a new ?c= does not reload the page, so ask it to open the chat.
+      if (n.conversation_id && location.pathname === '/messages') window.dispatchEvent(new CustomEvent('aiu-open-chat', { detail: n.conversation_id }))
+      else router.push(n.conversation_id ? `/messages?c=${n.conversation_id}` : '/messages')
+    }
     else if (n.post_id) {
       const course = n.post?.course_tag
       router.push(course ? `/community/${course}#post-${n.post_id}` : `/community#post-${n.post_id}`)
@@ -179,7 +222,8 @@ export function NotificationBell() {
   const deleteNotif = async (e: React.MouseEvent, id: string) => {
     e.stopPropagation() // don't trigger openNotif
     removeNotificationLocal(id)
-    await supabase.from('notifications').delete().eq('id', id)
+    const { error } = await supabase.from('notifications').delete().eq('id', id)
+    if (error) void reloadNotifications()   // not deleted: put it back on screen
   }
 
   const toggle = () => {
@@ -224,8 +268,8 @@ export function NotificationBell() {
 
       {open && portalEl && createPortal(
         <div ref={panelRef} style={{
-          position: 'fixed', top: 62, right: 16, zIndex: Z.dropdown,
-          width: 'min(360px, calc(100vw - 32px))', maxHeight: 'min(72vh, 460px)', overflowY: 'auto',
+          position: 'fixed', top, right: 16, zIndex: Z.dropdown,
+          width: 'min(360px, calc(100vw - 32px))', maxHeight: `min(72vh, 460px, calc(100dvh - ${top + 12}px))`, overflowY: 'auto',
           background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 14,
           boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
           animation: 'notifIn 0.16s ease-out',
@@ -273,14 +317,15 @@ export function NotificationBell() {
               }}>
                 {n.actor?.avatar_url
                   ? <img src={n.actor.avatar_url} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : (n.actor?.full_name || 'U')[0].toUpperCase()}
+                  : n.actor?.full_name ? n.actor.full_name[0].toUpperCase() : <span style={{ fontSize: 11, fontWeight: 800 }}>AIU</span>}
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, color: 'var(--t)', lineHeight: 1.4 }}>
-                  {n.type !== 'welcome' && n.meta !== 'ai_credit' && (
+                  {n.type === 'system_update' && <b dir="rtl" style={{ display: 'block' }}>{UPDATE.title}</b>}
+                  {!noName(n) && (
                     <><span style={{ fontWeight: 700 }}>{n.actor?.full_name || 'Someone'}</span>{' '}</>
                   )}
-                  <span dir={n.meta === 'ai_credit' ? 'rtl' : undefined} style={{ display: n.meta === 'ai_credit' ? 'block' : undefined, color: n.type === 'welcome' ? 'var(--t)' : 'var(--t2)', fontWeight: n.type === 'welcome' ? 700 : 400 }}>{typeText(n.type, n.meta)}</span>
+                  <span dir={isNotice(n) ? 'rtl' : undefined} style={{ display: isNotice(n) ? 'block' : undefined, color: n.type === 'welcome' ? 'var(--t)' : 'var(--t2)', fontWeight: n.type === 'welcome' ? 700 : 400 }}>{typeText(n.type, n.meta, !!n.actor_id)}</span>
                 </div>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
                   {n.meta === 'ai_credit' ? <Sparkles size={13} color="#f59e0b" /> : typeIcon(n.type)}
@@ -301,6 +346,12 @@ export function NotificationBell() {
               ><Trash2 size={13} /></button>
             </div>
           ))}
+          {notificationsLoaded() && hasOlderNotifications() && (
+            <button disabled={older} onClick={async () => { setOlder(true); await loadOlderNotifications(); setOlder(false) }}
+              style={{ display: 'block', width: '100%', padding: 13, background: 'none', border: 'none', color: 'var(--accent)', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font)', cursor: 'pointer' }}>
+              {older ? 'Loading…' : 'Show older'}
+            </button>
+          )}
         </div>,
         portalEl
       )}

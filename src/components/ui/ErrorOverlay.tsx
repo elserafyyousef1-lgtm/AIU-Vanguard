@@ -10,6 +10,8 @@
 // preview is visible immediately without opening DevTools.
 //
 // Purely additive: renders null unless something actually throws. No app logic touched.
+// Development only: on the live site students never see it; ErrorReporterMount still files the
+// same errors into app_errors for the owner.
 // ───────────────────────────────────────────────────────────
 import { useEffect, useState } from 'react'
 
@@ -19,6 +21,7 @@ export function ErrorOverlay() {
   const [errors, setErrors] = useState<Caught[]>([])
 
   useEffect(() => {
+    if (process.env.NODE_ENV === 'production') return   // no listeners → nothing is ever shown
     const push = (c: Caught) => setErrors(prev => (prev.length >= 8 ? prev : [...prev, c]))
 
     const onError = (e: ErrorEvent) => {
