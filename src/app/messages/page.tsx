@@ -14,8 +14,9 @@ import { Dropdown } from '@/components/ui/Dropdown'
 import { Lightbox } from '@/components/ui/Lightbox'
 import { Modal } from '@/components/ui/Modal'
 import { RichLines } from '@/components/community/parts'
+import { VoiceNote, VoiceRecorder, canRecord, clipExt, type Clip } from '@/components/messages/Voice'
 import toast from 'react-hot-toast'
-import { Loader2, ArrowUp, ArrowDown, Plus, ArrowLeft, MessageCircle, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Check, Ban, Search, MoreHorizontal, Copy, UserRound } from 'lucide-react'
+import { Loader2, ArrowUp, ArrowDown, Plus, ArrowLeft, MessageCircle, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Check, Ban, Search, MoreHorizontal, Copy, UserRound, Mic } from 'lucide-react'
 import { openConversation, CANT_MESSAGE } from '@/lib/chat'
 import { useOnlineUsers } from '@/lib/presence'
 import { setOpenChat } from '@/lib/notificationStore'
@@ -32,15 +33,20 @@ interface Conversation {
 interface Message {
   id: string; conversation_id: string; sender_id: string
   content: string; image_url?: string | null; liked_at?: string | null; created_at: string
-  read_at?: string | null
+  read_at?: string | null; audio_path?: string | null; audio_secs?: number | null; audio_wave?: string | null
 }
 // A message on its way. It is on screen at once; it leaves this list when the saved one arrives.
 interface Outgoing {
   key: string; conv: string; content: string; photo: File | null; preview: string | null
   url: string | null                 // the uploaded photo, kept so "Try again" does not upload it twice
+  voice?: Clip; audio?: string       // the same two for a voice message; `preview` is then its sound
   before: Set<string>; at: number    // what was in the chat already, to recognise the saved copy of this one
   state: 'sending' | 'failed'
 }
+
+const VOICE = '🎤 Voice message'      // its text: the list of chats shows it, and so does an app that was not refreshed yet
+// Recordings that could not be sent. They wait here while the page is left, because nobody can record the same thing twice.
+const unsent: Record<string, Outgoing[]> = {}
 
 // Compact relative time for the conversation list (Teams/WhatsApp style).
 const relTime = (iso?: string): string => {
@@ -114,6 +120,8 @@ export default function MessagesPage() {
   const [listQ, setListQ] = useState('')                     // search in my conversations
   const [openMsg, setOpenMsg] = useState<string | null>(null)   // phone: the message whose actions are open
   const [zoom, setZoom] = useState<string | null>(null)
+  const [recording, setRecording] = useState<string | null>(null)   // the conversation a voice message is recorded for
+  const sentAt = useRef(0)                                   // the send button turns into the microphone
   const [away, setAway] = useState(false)                    // scrolled up, away from the newest message
   const [below, setBelow] = useState(0)                      // messages that arrived meanwhile
   const [freshId, setFreshId] = useState<string | null>(null)   // the "New" line sits above this message
@@ -320,6 +328,7 @@ export default function MessagesPage() {
     setAsk(null); setOpenMsg(null); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
     setFreshId(null); freshFor.current = null; goToFresh.current = false; setAway(false); setBelow(0)
     setHasOlder(false); howMany.current = PAGE; keepPlace.current = null; lastSeenId.current = null
+    setRecording(null)                                 // moving to another person throws a recording away
     setText(drafts[`${userId}:${activeId}`] ?? '')
     setImgFile(null); setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null })
     if (activeId && !byTouch()) requestAnimationFrame(() => taRef.current?.focus({ preventScroll: true }))
@@ -397,8 +406,15 @@ export default function MessagesPage() {
           if (upErr) throw upErr
           item.url = supabase.storage.from('post-images').getPublicUrl(path).data.publicUrl
         }
+        if (item.voice && !item.audio) {
+          const path = `${item.conv}/${userId}/${crypto.randomUUID()}.${clipExt(item.voice.blob.type)}`
+          const { error: upErr } = await supabase.storage.from('voice').upload(path, item.voice.blob, { contentType: item.voice.blob.type })
+          if (upErr) throw upErr
+          item.audio = path
+        }
         const { data, error } = await supabase.from('messages').insert({
           conversation_id: item.conv, sender_id: userId, content: item.content, image_url: item.url,
+          ...(item.audio ? { audio_path: item.audio, audio_secs: item.voice!.secs, audio_wave: item.voice!.wave } : null),
         }).select('*').single()
         if (error) throw error
         if (activeRef.current === item.conv) setMessages(prev => prev.some(m => m.id === (data as any).id) ? prev : [...prev, data as any])
@@ -406,12 +422,23 @@ export default function MessagesPage() {
       } catch (e: any) {
         item.state = 'failed'; setOutbox(o => [...o])
         if (!mounted.current) keepText(item)
-        complain(e?.code === '42501' ? CANT_MESSAGE : e?.code === 'P0001' ? e.message : 'Could not send the message.')
+        complain(item.voice && !item.audio && String(e?.statusCode) === '403' ? 'Voice messages can’t be sent here right now.' : e?.code === '42501' ? CANT_MESSAGE : e?.code === 'P0001' ? e.message : 'Could not send the message.')
       }
     })
   }
-  // Leaving the page with a message that was not sent: its words wait in the box for the next visit.
-  const keepText = (item: Outgoing) => { drafts[`${userId}:${item.conv}`] ||= item.content }
+  // Leaving the page with a message that was not sent: its words wait in the box for the next visit, a recording in its chat.
+  const keepText = (item: Outgoing) => {
+    if (!item.voice) drafts[`${userId}:${item.conv}`] ||= item.content
+    else if (userRef.current && !unsent[userRef.current]?.includes(item)) (unsent[userRef.current] ||= []).push(item)
+  }
+  const userRef = useRef(userId)
+  userRef.current = userId || userRef.current
+  useEffect(() => {
+    if (!userId || !unsent[userId]?.length) return
+    const back = unsent[userId]
+    delete unsent[userId]
+    setOutbox(o => [...back, ...o])
+  }, [userId])
   const outboxRef = useRef(outbox)
   outboxRef.current = outbox
   useEffect(() => {
@@ -421,6 +448,14 @@ export default function MessagesPage() {
   const dropOutgoing = (item: Outgoing) => {
     setOutbox(o => o.filter(x => x !== item))
     if (item.preview) URL.revokeObjectURL(item.preview)
+  }
+
+  // "Remove" on a message that was not sent. Its recording may be on the server already: that goes too.
+  const discard = (item: Outgoing) => {
+    dropOutgoing(item)
+    if (!item.audio) return
+    const path = item.audio
+    void supabase.from('messages').delete().eq('audio_path', path).then(() => supabase.storage.from('voice').remove([path]))
   }
 
   const sendMessage = () => {
@@ -433,8 +468,20 @@ export default function MessagesPage() {
     setOutbox(o => [...o, item])
     setText(''); delete drafts[`${userId}:${activeId}`]
     setImgFile(null); setImgPreview(null)             // the preview now belongs to the message on its way
-    pinnedRef.current = true; setFreshId(null)
+    pinnedRef.current = true; setFreshId(null); sentAt.current = Date.now()
     taRef.current?.focus()
+    deliver(item)
+  }
+
+  const sendVoice = (clip: Clip) => {
+    setRecording(null); sentAt.current = Date.now()
+    if (!activeId || !userId) return
+    const item: Outgoing = {
+      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: VOICE, photo: null, preview: URL.createObjectURL(clip.blob), url: null, voice: clip,
+      before: new Set(messages.map(m => m.id)), at: Date.now(), state: 'sending',
+    }
+    setOutbox(o => [...o, item])
+    pinnedRef.current = true; setFreshId(null)
     deliver(item)
   }
 
@@ -453,6 +500,7 @@ export default function MessagesPage() {
     if (error) { toast.error('Could not delete the message.'); return }
     const photo = m.image_url?.split('/post-images/')[1]
     if (photo) void supabase.storage.from('post-images').remove([decodeURIComponent(photo)])
+    if (m.audio_path) void supabase.storage.from('voice').remove([m.audio_path])
     if (activeId) loadMessages(activeId)
   }
   const askDelete = (m: Message) => setAsk({ title: 'Delete this message?', text: 'It disappears for both of you. This cannot be undone.', yes: 'Delete', run: () => void deleteMessage(m) })
@@ -484,7 +532,7 @@ export default function MessagesPage() {
     return outbox.filter(o => {
       if (o.conv !== activeId) return false
       const saved = messages.find(m => m.sender_id === userId && !taken.has(m.id) && !o.before.has(m.id)
-        && m.content === o.content && !!m.image_url === !!o.photo && new Date(m.created_at).getTime() > o.at - GROUP_MS)
+        && m.content === o.content && !!m.image_url === !!o.photo && (!o.url || m.image_url === o.url) && (o.voice ? !!o.audio && m.audio_path === o.audio : !m.audio_path) && new Date(m.created_at).getTime() > o.at - GROUP_MS)
       if (saved) taken.add(saved.id)
       return !saved
     })
@@ -518,26 +566,27 @@ export default function MessagesPage() {
             <div className={css.bubble} data-photo={m.image_url ? '' : undefined} data-emoji={!m.image_url && EMOJI_ONLY.test(m.content) ? '' : undefined}
               title={new Date(m.created_at).toLocaleString('en-EG', { dateStyle: 'medium', timeStyle: 'short' })}
               onDoubleClick={() => toggleMessageLike(m)}
-              onClick={e => { if (byTouch() && !(e.target as HTMLElement).closest('a, button')) setOpenMsg(o => o === m.id ? null : m.id) }}>
+              onClick={e => { if (byTouch() && !(e.target as HTMLElement).closest('a, button, input')) setOpenMsg(o => o === m.id ? null : m.id) }}>
               {m.image_url && (
                 <button type="button" className={css.photo} aria-label="Open the picture" onClick={() => setZoom(m.image_url!)} onDoubleClick={e => e.stopPropagation()}>
                   <img src={m.image_url} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} />
                 </button>
               )}
               <span className="sr-only">{mine ? 'You' : person?.full_name}: </span>
-              {m.content && <p><RichLines text={m.content} color={mine ? '#fff' : undefined} /></p>}
+              {m.audio_path && <VoiceNote path={m.audio_path} secs={m.audio_secs || 1} wave={m.audio_wave} mine={mine} from={mine ? { name: navUser?.name, url: navUser?.avatarUrl } : { name: person?.full_name, url: person?.avatar_url }} />}
+              {m.content && !m.audio_path && <p><RichLines text={m.content} color={mine ? '#fff' : undefined} /></p>}
               {m.liked_at && <span className={css.heart} role="img" aria-label="Liked"><Heart size={12} fill="currentColor" /></span>}
             </div>
             <div className={css.tools}>
               <button type="button" onClick={() => toggleMessageLike(m)} aria-label={m.liked_at ? 'Unlike' : 'Like'} title={m.liked_at ? 'Unlike' : 'Like'}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /></button>
-              {m.content && <button type="button" onClick={() => copyMessage(m)} aria-label="Copy" title="Copy"><Copy size={15} /></button>}
+              {m.content && !m.audio_path && <button type="button" onClick={() => copyMessage(m)} aria-label="Copy" title="Copy"><Copy size={15} /></button>}
               {mine && <button type="button" onClick={() => askDelete(m)} aria-label="Delete" title="Delete"><Trash2 size={15} /></button>}
             </div>
           </div>
           {openMsg === m.id && (
             <div className={css.acts}>
               <button type="button" onClick={() => toggleMessageLike(m)}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /> {m.liked_at ? 'Unlike' : 'Like'}</button>
-              {m.content && <button type="button" onClick={() => copyMessage(m)}><Copy size={15} /> Copy</button>}
+              {m.content && !m.audio_path && <button type="button" onClick={() => copyMessage(m)}><Copy size={15} /> Copy</button>}
               {mine && <button type="button" data-danger onClick={() => { setOpenMsg(null); askDelete(m) }}><Trash2 size={15} /> Delete</button>}
             </div>
           )}
@@ -686,13 +735,14 @@ export default function MessagesPage() {
                     {!threadLoading && waiting.map(o => (
                       <div key={o.key} className={css.msg} data-mine data-first data-last>
                         <div className={css.bubbleRow}>
-                          <div className={css.bubble} data-state={o.state} data-photo={o.preview ? '' : undefined} data-emoji={!o.preview && EMOJI_ONLY.test(o.content) ? '' : undefined}>
-                            {o.preview && <span className={css.photo}><img src={o.preview} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} /></span>}
-                            {o.content && <p><RichLines text={o.content} color="#fff" /></p>}
+                          <div className={css.bubble} data-state={o.state} data-photo={o.photo ? '' : undefined} data-emoji={!o.preview && EMOJI_ONLY.test(o.content) ? '' : undefined}>
+                            {o.voice && <VoiceNote url={o.preview} secs={o.voice.secs} wave={o.voice.wave} mine from={{ name: navUser?.name, url: navUser?.avatarUrl }} />}
+                            {o.photo && o.preview && <span className={css.photo}><img src={o.preview} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} /></span>}
+                            {o.content && !o.voice && <p><RichLines text={o.content} color="#fff" /></p>}
                           </div>
                         </div>
                         {o.state === 'failed'
-                          ? <div className={css.meta}><button type="button" className={css.failed} onClick={() => deliver(o)}>Not sent. Try again</button><button type="button" className={css.failed} style={{ color: 'var(--t2)' }} onClick={() => dropOutgoing(o)}>Remove</button></div>
+                          ? <div className={css.meta}><button type="button" className={css.failed} onClick={() => deliver(o)}>Not sent. Try again</button><button type="button" className={css.failed} style={{ color: 'var(--t2)' }} onClick={() => discard(o)}>Remove</button></div>
                           : <div className={css.meta}>Sending…</div>}
                       </div>
                     ))}
@@ -713,6 +763,7 @@ export default function MessagesPage() {
                 ) : (
                   <div className={css.foot}>
                     <div className={css.box}>
+                      {recording === activeId ? <VoiceRecorder onSend={sendVoice} onClose={why => { setRecording(null); sentAt.current = Date.now(); if (why) complain(why) }} /> : <>
                       {imgPreview && (
                         <div className={css.picked}>
                           <img src={imgPreview} alt="The picture you picked" />
@@ -739,8 +790,12 @@ export default function MessagesPage() {
                           dir="auto"
                           rows={1}
                         />
-                        <button type="button" onMouseDown={e => e.preventDefault() /* the keyboard stays open */} onClick={sendMessage} disabled={!text.trim() && !imgFile} aria-label="Send" className={css.send}><ArrowUp size={20} strokeWidth={2.4} /></button>
+                        {!text.trim() && !imgFile && canRecord()
+                          // A second quick press on "Send" lands here: it must not start a recording.
+                          ? <button type="button" onClick={() => { if (Date.now() - sentAt.current > 700) setRecording(activeId) }} aria-label="Record a voice message" title="Voice message" className={css.send}><Mic size={19} /></button>
+                          : <button type="button" onMouseDown={e => e.preventDefault() /* the keyboard stays open */} onClick={sendMessage} disabled={!text.trim() && !imgFile} aria-label="Send" className={css.send}><ArrowUp size={20} strokeWidth={2.4} /></button>}
                       </div>
+                      </>}
                     </div>
                   </div>
                 )}

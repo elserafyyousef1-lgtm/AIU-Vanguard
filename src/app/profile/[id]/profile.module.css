@@ -1,0 +1,52 @@
+/* The profile card. The photo overlaps the cover; the name always has the full width of the card. */
+.card { background: var(--s2); border: 1px solid var(--br); border-radius: 20px; overflow: hidden; }
+.cover { height: 124px; position: relative; background: linear-gradient(135deg, color-mix(in srgb, var(--tint) 24%, transparent), transparent 62%), var(--s3); }
+.cover::after { content: ''; position: absolute; inset: 0; opacity: .6;
+  background-image: linear-gradient(var(--br) 1px, transparent 1px), linear-gradient(90deg, var(--br) 1px, transparent 1px); background-size: 32px 32px;
+  -webkit-mask-image: linear-gradient(100deg, #000, transparent 75%); mask-image: linear-gradient(100deg, #000, transparent 75%); }
+.body { padding: 0 28px 28px; }
+
+.top { display: flex; align-items: flex-end; justify-content: space-between; gap: 12px; margin-top: -52px; position: relative; }
+.photo { position: relative; flex-shrink: 0; }
+.face { width: 104px; height: 104px; border-radius: 50%; overflow: hidden; border: 4px solid var(--s2); background: linear-gradient(135deg, var(--accent), var(--accent-2));
+  display: flex; align-items: center; justify-content: center; color: #fff; font: 800 38px var(--font-display); }
+.face img { width: 100%; height: 100%; object-fit: cover; }
+.camera { position: absolute; right: 0; bottom: 2px; width: 32px; height: 32px; border-radius: 50%; background: var(--accent); border: 2px solid var(--s2); color: #fff;
+  display: flex; align-items: center; justify-content: center; cursor: pointer; }
+.camera > span { position: absolute; inset: -7px; }   /* a bigger place to press, same small circle */
+
+.name { margin: 14px 0 0; font-size: 26px; font-weight: 800; line-height: 1.25; color: var(--t); overflow-wrap: anywhere; }
+.tick { display: inline-flex; position: relative; vertical-align: -3px; margin: 0; padding: 0; border: none; background: none; color: #3b9bff; cursor: pointer; border-radius: 50%; }
+.tick::after { content: ''; position: absolute; inset: -9px; }
+.who { display: flex; align-items: center; flex-wrap: wrap; gap: 6px 10px; margin-top: 8px; }
+.role { padding: 3px 11px; border-radius: 20px; font-size: 12px; font-weight: 700; color: var(--role); background: color-mix(in srgb, var(--role) 11%, transparent); border: 1px solid color-mix(in srgb, var(--role) 28%, transparent); }
+.nick { font-size: 13.5px; color: var(--t3); overflow-wrap: anywhere; min-width: 0; }
+
+.about { margin-top: 16px; }
+.bio { margin: 0; font-size: 14.5px; line-height: 1.65; color: var(--t2); white-space: pre-wrap; overflow-wrap: anywhere; }
+.links { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 12px; }
+.links:empty { display: none; }
+
+.part { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--br); }
+.head { display: flex; align-items: center; justify-content: space-between; gap: 12px; min-height: 38px; margin-bottom: 12px; }
+.head h2 { margin: 0; font-size: 15px; font-weight: 700; letter-spacing: -.01em; color: var(--t); }
+.head h2 span { margin-inline-start: 7px; font: 500 13px var(--font); color: var(--t3); }
+.hint { margin: 0; font-size: 13px; color: var(--t3); }
+
+/* Certificates are wide pages, so the boxes are wide too: a square box cut the words off. */
+.grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 10px; }
+.cell { position: relative; aspect-ratio: 4 / 3; border-radius: 12px; overflow: hidden; border: 1px solid var(--br); background: var(--s3); }
+.open { display: block; width: 100%; height: 100%; padding: 0; border: none; background: none; cursor: zoom-in; border-radius: 11px; outline-offset: -3px; }
+.open img { display: block; width: 100%; height: 100%; object-fit: cover; }
+.remove { position: absolute; top: 0; right: 0; width: 40px; height: 40px; padding: 0; background: none; border: none; color: #fff; cursor: pointer; display: flex; align-items: center; justify-content: center; border-radius: 12px; outline-offset: -3px; }
+.remove span { width: 26px; height: 26px; border-radius: 50%; background: rgba(13,13,17,.72); display: flex; align-items: center; justify-content: center; }
+.more { width: 100%; margin-top: 10px; }
+
+@media (max-width: 599px) {
+  .cover { height: 104px; }
+  .body { padding: 0 18px 22px; }
+  .top { margin-top: -48px; }
+  .face { width: 96px; height: 96px; }
+  .name { font-size: 23px; }
+  .grid { grid-template-columns: repeat(2, 1fr); }
+}

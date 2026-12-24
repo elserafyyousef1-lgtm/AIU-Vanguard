@@ -1,0 +1,38 @@
+/* Recording: it takes the place of the writing box, with the same height and the same round button. */
+.rec { display: flex; align-items: center; gap: 8px; padding: 4px; }
+.bin, .go, .play { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 40px; height: 40px; padding: 0; border: none; border-radius: 50%; cursor: pointer; }
+.bin { background: none; color: var(--t2); }
+.go { background: var(--accent); color: #fff; }
+.go:disabled { background: var(--s4); color: var(--t3); opacity: 1; }
+.dot { flex-shrink: 0; width: 9px; height: 9px; border-radius: 50%; background: var(--t3); }
+.dot[data-on] { background: var(--accent-2); animation: blink 1.2s ease-in-out infinite; }
+.time { min-width: 36px; font-size: 15px; font-variant-numeric: tabular-nums; color: var(--t); }
+.wave { flex: 1; min-width: 0; height: 32px; display: flex; align-items: center; justify-content: flex-end; gap: 2.5px; overflow: hidden; }
+.wave i { flex-shrink: 0; width: 3px; height: calc(3px + var(--l) * 27px); border-radius: 2px; background: var(--accent-text); opacity: calc(.35 + var(--l)); }
+
+/* A voice message inside its bubble: picture, play, and the shape of the voice. */
+.note { display: flex; align-items: center; gap: 6px; width: min(276px, 64vw); padding: 3px 0 0; }
+.note:not([data-mine]) .side { order: 3; }
+.side { flex-shrink: 0; width: 40px; display: flex; justify-content: center; }
+.face { position: relative; display: block; border-radius: 50%; box-shadow: 0 0 0 1.5px rgba(255,255,255,.28); }
+.face i { position: absolute; bottom: -3px; right: -4px; display: flex; align-items: center; justify-content: center; width: 18px; height: 18px; border-radius: 50%; background: var(--accent-text); color: #fff; }
+.note[data-mine] .face i { background: #fff; color: var(--mine, var(--crimson)); }
+.play { width: 36px; background: none; color: inherit; }
+.track { flex: 1; min-width: 0; }
+.bars { position: relative; display: flex; align-items: center; justify-content: space-between; height: 32px; }
+.bars i { flex: 0 0 2px; height: calc(3px + var(--h) * 25px); border-radius: 2px; background: currentColor; opacity: .38; }
+.bars i[data-on] { opacity: 1; background: var(--accent-text); }
+.note[data-mine] .bars i[data-on] { background: #fff; }
+.track small { display: block; font-size: 12px; line-height: 1.4; opacity: .85; font-variant-numeric: tabular-nums; }
+.bars input { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; background: none; appearance: none; -webkit-appearance: none; cursor: pointer; color: var(--accent-text); }
+.note[data-mine] .bars input { color: #fff; }
+.bars input::-webkit-slider-runnable-track { height: 100%; background: none; }
+.bars input::-moz-range-track { height: 100%; background: none; }
+.bars input::-webkit-slider-thumb { -webkit-appearance: none; width: 12px; height: 12px; margin-top: 10px; border: none; border-radius: 50%; background: currentColor; box-shadow: 0 1px 4px rgba(0,0,0,.35); }
+.bars input::-moz-range-thumb { width: 12px; height: 12px; border: none; border-radius: 50%; background: currentColor; }
+.speed { width: 40px; height: 28px; padding: 0; border: none; border-radius: 14px; background: rgba(255,255,255,.2); color: inherit; font: 650 12.5px var(--font); cursor: pointer; }
+:global(.light) .note:not([data-mine]) .speed { background: rgba(120,120,135,.22); }
+
+@keyframes blink { 50% { opacity: .25; } }
+@media (prefers-reduced-motion: reduce) { .dot[data-on] { animation: none; } }
+@media (max-width: 767px) { .bin, .go { width: 44px; height: 44px; } }

@@ -5,9 +5,10 @@
 // - Owner of the profile can edit their bio.
 // - A student viewing a staff profile sees a "Message" button.
 // ───────────────────────────────────────────────────────────
-import { useEffect, useState } from 'react'
+import { useEffect, useState, type CSSProperties } from 'react'
 import { useParams, useRouter } from 'next/navigation'
 import { saveAvatar } from '@/lib/avatar'
+import { readyImage } from '@/lib/image'
 import { createClient } from '@/lib/supabase/client'
 import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
@@ -15,7 +16,8 @@ import { SiteNavView } from '@/components/layout/SiteNavView'
 import { Confirm, type Ask } from '@/components/ui/Confirm'
 import { Lightbox } from '@/components/ui/Lightbox'
 import toast from 'react-hot-toast'
-import { Loader2, MessageSquare, Pencil, Check, Linkedin, Camera, ImagePlus, X, Github, Award } from 'lucide-react'
+import { Loader2, MessageSquare, Pencil, Check, Linkedin, Camera, ImagePlus, X, Github, Award, BadgeCheck } from 'lucide-react'
+import css from './profile.module.css'
 
 // Render-side safety net: only ever emit an href for an http(s) URL. Blocks javascript:/data:
 // schemes from becoming a clickable link even if bad data slipped past the DB constraint.
@@ -24,6 +26,9 @@ const safeUrl = (u: string | null | undefined): string | undefined => {
   try { const p = new URL(u); return (p.protocol === 'https:' || p.protocol === 'http:') ? u : undefined }
   catch { return undefined }
 }
+
+const MAX_GALLERY = 30, MAX_CERTS = 30
+const SHOWN = 6                           // how many are on the page before "Show all"
 
 const roleMeta = (r?: string) => {
   switch (r) {
@@ -60,8 +65,10 @@ export default function ProfilePage() {
   const [savingCert, setSavingCert] = useState(false)
   const [saving, setSaving] = useState(false)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
-  const [uploadingGallery, setUploadingGallery] = useState(false)
-  const [lightbox, setLightbox] = useState<string | null>(null)
+  const [uploadingGallery, setUploadingGallery] = useState('')   // "2/5" while photos go up
+  const [lightbox, setLightbox] = useState<number | null>(null)
+  const [allPhotos, setAllPhotos] = useState(false)
+  const [allCerts, setAllCerts] = useState(false)
   const [ask, setAsk] = useState<Ask | null>(null)
   const [verified, setVerified] = useState(false)   // connected a real university account
 
@@ -131,51 +138,56 @@ export default function ProfilePage() {
     }
   }
 
-  // ── Bio gallery (up to 6 photos) ──
-  const MAX_GALLERY = 6
-  const addGalleryPhotos = async (files: FileList | null) => {
-    if (!files || !userId) return
+  // The list as it is saved right now: it may have changed since this page (or a question on it) was opened.
+  const savedList = async <T,>(column: 'bio_images' | 'certificates'): Promise<T[] | null> => {
+    const { data, error } = await supabase.from('profiles').select(column).eq('id', userId!).single()
+    return error ? null : (((data as any)[column] as T[] | null) || [])
+  }
+
+  // ── Photo gallery ──
+  const addGalleryPhotos = async (picked: File[]) => {
+    if (!picked.length || !userId) return
     const current: string[] = profile?.bio_images || []
-    const room = MAX_GALLERY - current.length
-    if (room <= 0) { toast.error(`Maximum ${MAX_GALLERY} photos.`); return }
-    const picked = Array.from(files).slice(0, room)
-    for (const f of picked) {
-      if (!f.type.startsWith('image/')) { toast.error(`"${f.name}" is not an image.`); return }
-      if (f.size > 5 * 1024 * 1024) { toast.error(`"${f.name}" is over 5 MB.`); return }
+    const files = picked.slice(0, MAX_GALLERY - current.length)
+    setUploadingGallery(`1/${files.length}`)
+    const photos = supabase.storage.from('avatars')
+    const paths: string[] = []
+    let failed = 0, why = ''
+    for (const [i, f] of files.entries()) {
+      setUploadingGallery(`${i + 1}/${files.length}`)
+      try {
+        const pic = await readyImage(f)          // a big photo is made light first
+        if (typeof pic === 'string') { why = pic; throw new Error(pic) }
+        const path = `${userId}/gallery-${crypto.randomUUID()}.${(pic.type.split('/')[1] || 'jpg').replace(/[^a-z0-9]/gi, '')}`
+        const { error } = await photos.upload(path, pic)
+        if (error) throw error
+        paths.push(path)
+      } catch { failed++ }                       // the others still go up
     }
-    setUploadingGallery(true)
-    try {
-      const urls: string[] = []
-      for (const f of picked) {
-        const ext = f.name.split('.').pop()
-        const path = `${userId}/gallery-${Date.now()}-${Math.random().toString(36).slice(2,7)}.${ext}`
-        const { error: upErr } = await supabase.storage.from('avatars').upload(path, f)
-        if (upErr) throw upErr
-        const { data: pub } = supabase.storage.from('avatars').getPublicUrl(path)
-        urls.push(pub.publicUrl)
-      }
-      const next = [...current, ...urls]
-      const { error } = await supabase.from('profiles').update({ bio_images: next }).eq('id', userId)
-      if (error) throw error
-      setProfile((p: any) => ({ ...p, bio_images: next }))
-      toast.success('Photos added.')
-    } catch {
-      toast.error('Could not upload. Please try again.')
-    } finally {
-      setUploadingGallery(false)
+    if (paths.length) {
+      const now = await savedList<string>('bio_images')
+      const next = [...(now || []), ...paths.map(p => photos.getPublicUrl(p).data.publicUrl)]
+      const { error } = now ? await supabase.from('profiles').update({ bio_images: next }).eq('id', userId) : { error: true }
+      if (error) { void photos.remove(paths); failed = files.length }
+      else { setProfile((p: any) => ({ ...p, bio_images: next })); setAllPhotos(true) }
     }
+    setUploadingGallery('')
+    if (failed) toast.error((failed === files.length ? 'Could not add the photos. ' : `${failed} of ${files.length} photos could not be added. `) + (why || 'Please try again.'))
+    else toast.success(files.length < picked.length ? `Added ${files.length}. The limit is ${MAX_GALLERY} photos.` : files.length === 1 ? 'Photo added.' : 'Photos added.')
   }
 
   const removeGalleryPhoto = async (url: string) => {
     if (!userId) return
-    const next = (profile?.bio_images || []).filter((u: string) => u !== url)
-    const { error } = await supabase.from('profiles').update({ bio_images: next }).eq('id', userId)
+    const now = await savedList<string>('bio_images')
+    const next = (now || []).filter(u => u !== url)
+    const { error } = now ? await supabase.from('profiles').update({ bio_images: next }).eq('id', userId) : { error: true }
     if (error) { toast.error('Could not remove the photo.'); return }
     setProfile((p: any) => ({ ...p, bio_images: next }))
+    const file = url.split('/avatars/')[1]?.split('?')[0]
+    if (file?.startsWith(`${userId}/gallery-`)) void supabase.storage.from('avatars').remove([file])   // the file goes too
   }
 
   // ── Certificates (name + verify link, e.g. Coursera) ──
-  const MAX_CERTS = 8
   const addCertificate = async () => {
     if (!userId) return
     const name = certName.trim()
@@ -185,19 +197,21 @@ export default function ProfilePage() {
     const current: { name: string; url: string }[] = profile?.certificates || []
     if (current.length >= MAX_CERTS) { toast.error(`Maximum ${MAX_CERTS} certificates.`); return }
     setSavingCert(true)
-    const next = [...current, { name, url }]
-    const { error } = await supabase.from('profiles').update({ certificates: next }).eq('id', userId)
+    const now = await savedList<{ name: string; url: string }>('certificates')
+    const next = [...(now || []), { name, url }]
+    const { error } = now ? await supabase.from('profiles').update({ certificates: next }).eq('id', userId) : { error: true }
     setSavingCert(false)
     if (error) { toast.error('Could not save. Please try again.'); return }
     setProfile((p: any) => ({ ...p, certificates: next }))
-    setCertName(''); setCertUrl('')
+    setCertName(''); setCertUrl(''); setAllCerts(true)
     toast.success('Certificate added.')
   }
 
   const removeCertificate = async (url: string) => {
     if (!userId) return
-    const next = (profile?.certificates || []).filter((c: any) => c.url !== url)
-    const { error } = await supabase.from('profiles').update({ certificates: next }).eq('id', userId)
+    const now = await savedList<{ name: string; url: string }>('certificates')
+    const next = (now || []).filter(c => c.url !== url)
+    const { error } = now ? await supabase.from('profiles').update({ certificates: next }).eq('id', userId) : { error: true }
     if (error) { toast.error('Could not remove.'); return }
     setProfile((p: any) => ({ ...p, certificates: next }))
   }
@@ -234,70 +248,49 @@ export default function ProfilePage() {
 
   const meta = roleMeta(profile.role)
 
+  const words = (profile.full_name || '').trim().split(/\s+/)   // the tick stays on the line of the last name
+  const photos: string[] = profile.bio_images || []
+  const certs: { name: string; url: string }[] = profile.certificates || []
+
   return (
     <div style={{ minHeight:'100dvh', background:'var(--bg)' }}>
       <SiteNavView {...navProps} />
-      <main style={{ maxWidth:680, margin:'0 auto', padding:'40px 20px' }}>
-        <div style={{
-          background:'var(--s2)', border:'1px solid var(--br)',
-          borderRadius:20, padding:28, overflow:'hidden',
-        }}>
-          {/* Cover banner — role-tinted, full-bleed via negative margins */}
-          <div style={{
-            height:110, margin:'-28px -28px 0', position:'relative',
-            background:`linear-gradient(135deg, ${meta.color}2e, transparent 58%), var(--s3)`,
-          }}>
-            <div style={{ position:'absolute', inset:0, pointerEvents:'none',
-              background:`radial-gradient(120% 140% at 12% 0%, ${meta.color}26, transparent 55%)` }} />
-          </div>
-          {/* Avatar + name (avatar overlaps the banner) */}
-          <div style={{ display:'flex', alignItems:'flex-end', gap:18, marginTop:-46, marginBottom:20, position:'relative' }}>
-            <div style={{ position:'relative', flexShrink:0 }}>
-              <div style={{
-                width:92, height:92, borderRadius:'50%', overflow:'hidden',
-                background:'linear-gradient(135deg, var(--accent), var(--accent-2))',
-                display:'flex', alignItems:'center', justifyContent:'center',
-                color:'white', fontWeight:800, fontSize:34,
-                border:'4px solid var(--s2)', boxShadow:'0 6px 20px rgba(0,0,0,0.35)',
-              }}>
+      <main style={{ maxWidth:720, margin:'0 auto', padding:'32px 16px 48px' }}>
+        <div className={css.card} style={{ '--role': meta.color, '--tint': meta.label === 'Student' ? 'var(--accent)' : meta.color } as CSSProperties}>
+          <div className={css.cover} />
+          <div className={css.body}>
+          <div className={css.top}>
+            <div className={css.photo}>
+              <div className={css.face}>
                 {profile.avatar_url
-                  ? <img src={profile.avatar_url} alt="" style={{ width:'100%', height:'100%', objectFit:'cover' }} />
+                  ? <img src={profile.avatar_url} alt="" />
                   : (profile.full_name || 'U')[0].toUpperCase()}
               </div>
               {isSelf && (
-                <label title="Change photo" style={{
-                  position:'absolute', bottom:-2, right:-2, width:30, height:30, borderRadius:'50%',
-                  background:'var(--accent)', border:'2px solid var(--s2)', color:'white',
-                  display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer',
-                }}>
-                  <span aria-hidden style={{ position:'absolute', inset:-7 }} />{/* a bigger place to press, same small circle */}
+                <label title="Change photo" className={css.camera}>
+                  <span aria-hidden />
                   {uploadingAvatar ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
                   <input type="file" accept="image/*" aria-label="Change photo" onChange={e => uploadAvatar(e.target.files?.[0] || null)} className="sr-only" />
                 </label>
               )}
             </div>
-            <div style={{ minWidth:0, paddingBottom:4 }}>
-              <h1 style={{ fontSize:24, fontWeight:800, color:'var(--t)', letterSpacing:'-0.02em' }}>
-                {profile.full_name}
-              </h1>
-              {profile.nickname && (
-                <div style={{ fontSize:13, color:'var(--t3)', marginTop:2, fontStyle:'italic' }}>
-                  {profile.nickname}
-                </div>
-              )}
-              <span style={{
-                display:'inline-block', marginTop:6, padding:'3px 10px', borderRadius:20,
-                fontSize:12, fontWeight:700, background:`${meta.color}1a`,
-                color:meta.color, border:`1px solid ${meta.color}40`,
-              }}>{meta.label}</span>
-              {verified && (
-                <span title="Confirmed a real AIU e-mail" style={{ display:'inline-flex', alignItems:'center', gap:4, marginLeft:6, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700, color:'#10b981', background:'rgba(16,185,129,0.1)', border:'1px solid rgba(16,185,129,0.25)' }}><Check size={12} /> AIU account</span>
-              )}
-            </div>
+            {isSelf
+              ? !editing && <button onClick={() => setEditing(true)} className="btn-subtle btn-sm"><Pencil size={15} /> Edit bio</button>
+              : <button onClick={messageThem} className="btn-primary btn-sm"><MessageSquare size={15} /> Message</button>}
+          </div>
+
+          <h1 className={css.name}>
+            {verified ? words.slice(0, -1).join(' ') + ' ' : profile.full_name}
+            {verified && <span style={{ whiteSpace:'nowrap' }}>{words[words.length - 1]}{'\u00a0'}<button type="button" className={css.tick} title="Confirmed AIU account" aria-label="Confirmed AIU account"
+              onClick={() => toast.success('Confirmed with a real AIU e-mail.', { id:'aiu-tick' })}><BadgeCheck size={21} fill="currentColor" stroke="var(--s2)" /></button></span>}
+          </h1>
+          <div className={css.who}>
+            <span className={css.role}>{meta.label}</span>
+            {profile.nickname && <span className={css.nick}>{profile.nickname}</span>}
           </div>
 
           {/* Bio */}
-          <div style={{ marginBottom:20 }}>
+          <div className={css.about}>
             {editing ? (
               <div>
                 <textarea
@@ -342,17 +335,17 @@ export default function ProfilePage() {
                     className="btn-primary btn-sm"
                   >{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
                   <button
-                    onClick={() => { setEditing(false); setBioText(profile.bio || '') }}
+                    onClick={() => { setEditing(false); setBioText(profile.bio || ''); setLinkedinText(profile.linkedin || ''); setGithubText(profile.github || '') }}
                     className="btn-subtle btn-sm"
                   >Cancel</button>
                 </div>
               </div>
             ) : (
               <div>
-                <p style={{ fontSize:14.5, color: profile.bio ? 'var(--t2)' : 'var(--t3)', lineHeight:1.6, whiteSpace:'pre-wrap' }}>
+                <p dir="auto" className={css.bio} style={profile.bio ? undefined : { color:'var(--t3)' }}>
                   {profile.bio || (isSelf ? 'No bio yet. Add one so people know who you are.' : 'No bio yet.')}
                 </p>
-                <div style={{ display:'flex', gap:8, flexWrap:'wrap' }}>
+                <div className={css.links}>
                   {safeUrl(profile.linkedin) && (
                     <a
                       href={safeUrl(profile.linkedin)}
@@ -360,7 +353,7 @@ export default function ProfilePage() {
                       rel="noopener noreferrer"
                       className="tap btn-sm"
                       style={{
-                        display:'inline-flex', alignItems:'center', gap:9, marginTop:10, borderRadius:'var(--r-sm)', textDecoration:'none',
+                        display:'inline-flex', alignItems:'center', gap:9, borderRadius:'var(--r-sm)', textDecoration:'none',
                         background:'rgba(10,102,194,0.12)', border:'1px solid rgba(10,102,194,0.4)',
                         color:'#6cb2f7', fontWeight:600, fontFamily:'var(--font-display)',
                       }}
@@ -374,7 +367,6 @@ export default function ProfilePage() {
                       target="_blank"
                       rel="noopener noreferrer"
                       className="btn-subtle btn-sm"
-                      style={{ marginTop:10 }}
                     >
                       <Github size={14} /> GitHub
                     </a>
@@ -385,63 +377,48 @@ export default function ProfilePage() {
           </div>
 
           {/* ── Photo gallery ── */}
-          {((profile.bio_images?.length || 0) > 0 || isSelf) && (
-            <div style={{ marginBottom:20 }}>
-              <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:10 }}>
-                <span style={{ fontSize:12.5, fontWeight:700, letterSpacing:'0.06em', textTransform:'uppercase', color:'var(--t3)' }}>
-                  Photos
-                </span>
-                {isSelf && (profile.bio_images?.length || 0) < 6 && (
-                  <label className="btn-subtle btn-sm">
+          {(photos.length > 0 || isSelf) && (
+            <section className={css.part}>
+              <div className={css.head}>
+                <h2>Photos{photos.length > 0 && <span>{photos.length}</span>}</h2>
+                {isSelf && photos.length < MAX_GALLERY && (
+                  <label className="btn-subtle btn-sm" aria-disabled={!!uploadingGallery}>
                     {uploadingGallery ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
-                    Add photos
-                    <input type="file" accept="image/*" multiple onChange={e => addGalleryPhotos(e.target.files)} className="sr-only" />
+                    {uploadingGallery ? `Adding ${uploadingGallery}` : 'Add photos'}
+                    <input type="file" accept="image/*" multiple disabled={!!uploadingGallery} className="sr-only"
+                      onChange={e => { const picked = Array.from(e.target.files || []); e.target.value = ''; void addGalleryPhotos(picked) }} />
                   </label>
                 )}
               </div>
-              {(profile.bio_images?.length || 0) === 0 ? (
-                <p style={{ fontSize:13, color:'var(--t3)' }}>Add up to 6 photos — certificates, projects, moments you're proud of.</p>
+              {photos.length === 0 ? (
+                <p className={css.hint}>Add up to {MAX_GALLERY} photos: certificates, projects, moments you're proud of.</p>
               ) : (
-                <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:10 }}>
-                  {profile.bio_images.map((url: string, i: number) => (
-                    <div key={url} style={{ position:'relative', aspectRatio:'1', borderRadius:12, overflow:'hidden', border:'1px solid var(--br)', cursor:'pointer' }}>
-                      <img
-                        src={url} alt=""
-                        role="button" tabIndex={0} aria-label={`Open photo ${i + 1}`}
-                        onClick={() => setLightbox(url)}
-                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLightbox(url) } }}
-                        style={{ width:'100%', height:'100%', objectFit:'cover', display:'block', borderRadius:11, outlineOffset:-3 }}
-                      />
+                <div className={css.grid}>
+                  {(allPhotos ? photos : photos.slice(0, SHOWN)).map((url, i) => (
+                    <div key={url} className={css.cell}>
+                      <button type="button" className={css.open} aria-label={`Open photo ${i + 1}`} onClick={() => setLightbox(i)}><img src={url} alt="" loading="lazy" /></button>
                       {isSelf && (
-                        <button
-                          type="button"
+                        <button type="button" className={css.remove} title="Remove photo" aria-label="Remove photo"
                           onClick={() => setAsk({ title:'Remove this photo?', text:'It will be taken off your profile.', yes:'Remove', run:() => removeGalleryPhoto(url) })}
-                          title="Remove photo" aria-label="Remove photo"
-                          style={{
-                            position:'absolute', top:0, right:0, width:38, height:38, padding:0,
-                            background:'none', border:'none', color:'white', cursor:'pointer',
-                            display:'flex', alignItems:'center', justifyContent:'center', outlineOffset:-3, borderRadius:12,
-                          }}
-                        ><span style={{ width:26, height:26, borderRadius:'50%', background:'rgba(13,13,17,.72)', display:'flex', alignItems:'center', justifyContent:'center' }}><X size={15} /></span></button>
+                        ><span><X size={15} /></span></button>
                       )}
                     </div>
                   ))}
                 </div>
               )}
-            </div>
+              {photos.length > SHOWN && <button type="button" className={`btn-subtle btn-sm ${css.more}`} onClick={() => setAllPhotos(v => !v)}>{allPhotos ? 'Show less' : `Show all ${photos.length} photos`}</button>}
+            </section>
           )}
 
           {/* ── Certificates ── */}
-          {((profile.certificates?.length || 0) > 0 || isSelf) && (
-            <div style={{ marginBottom:20 }}>
-              <span style={{ fontSize:12.5, fontWeight:700, letterSpacing:'0.06em', textTransform:'uppercase', color:'var(--t3)', display:'block', marginBottom:10 }}>
-                Certificates
-              </span>
-              {(profile.certificates?.length || 0) === 0 ? (
-                <p style={{ fontSize:13, color:'var(--t3)' }}>Add certificates with their verify links (Coursera, Udemy, edX...).</p>
+          {(certs.length > 0 || isSelf) && (
+            <section className={css.part}>
+              <div className={css.head}><h2>Certificates{certs.length > 0 && <span>{certs.length}</span>}</h2></div>
+              {certs.length === 0 ? (
+                <p className={css.hint}>Add certificates with their verify links (Coursera, Udemy, edX...).</p>
               ) : (
                 <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
-                  {profile.certificates.map((c: any) => (
+                  {(allCerts ? certs : certs.slice(0, SHOWN)).map(c => (
                     <div key={c.url} style={{
                       display:'flex', alignItems:'center', gap:10,
                       padding:'10px 14px', borderRadius:12,
@@ -464,7 +441,8 @@ export default function ProfilePage() {
                   ))}
                 </div>
               )}
-              {isSelf && (profile.certificates?.length || 0) < 8 && (
+              {certs.length > SHOWN && <button type="button" className={`btn-subtle btn-sm ${css.more}`} onClick={() => setAllCerts(v => !v)}>{allCerts ? 'Show less' : `Show all ${certs.length} certificates`}</button>}
+              {isSelf && certs.length < MAX_CERTS && (
                 <div style={{ display:'flex', gap:8, marginTop:10, flexWrap:'wrap' }}>
                   <input
                     value={certName}
@@ -496,28 +474,12 @@ export default function ProfilePage() {
                   >{savingCert ? '...' : 'Add'}</button>
                 </div>
               )}
-            </div>
+            </section>
           )}
-
-          {/* Actions */}
-          <div style={{ display:'flex', gap:10 }}>
-            {isSelf && !editing && (
-              <button
-                onClick={() => setEditing(true)}
-                className="btn-subtle btn-sm"
-              ><Pencil size={15} /> Edit bio</button>
-            )}
-            {/* Anyone can message anyone */}
-            {!isSelf && (
-              <button
-                onClick={messageThem}
-                className="btn-primary"
-              ><MessageSquare size={15} /> Message</button>
-            )}
           </div>
         </div>
       </main>
-      {lightbox && <Lightbox src={lightbox} onClose={() => setLightbox(null)} />}
+      {lightbox !== null && photos[lightbox] && <Lightbox src={photos[lightbox]} at={lightbox} of={photos.length} onGo={setLightbox} onClose={() => setLightbox(null)} />}
       <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   )

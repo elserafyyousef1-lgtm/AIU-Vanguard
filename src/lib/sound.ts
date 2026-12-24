@@ -133,6 +133,13 @@ export function playSound(name: SoundName) {
   })
 }
 
+/** Keeps the site quiet while a voice message is recorded or heard. The returned function ends it. */
+export function holdSounds(): () => void {
+  let giveBack = take(9000)
+  const again = setInterval(() => { giveBack = take(9000) }, 6000)
+  return () => { clearInterval(again); giveBack() }
+}
+
 /** Milliseconds since a voice was last heard, in any tab. */
 export const sinceVoice = () => { try { return Date.now() - (Number(localStorage.getItem(VOICE_AT)) || 0) } catch { return Infinity } }
 
