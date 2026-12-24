@@ -7,7 +7,7 @@ const BREVO_API_KEY = Deno.env.get('BREVO_API_KEY') ?? ''
 const SENDER_EMAIL = Deno.env.get('BREVO_SENDER_EMAIL') ?? ''
 const SENDER_NAME = Deno.env.get('BREVO_SENDER_NAME') ?? 'AIU Vanguard'
 
-const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type' }
+const cors = { 'Access-Control-Allow-Origin': '*', 'Access-Control-Allow-Headers': 'authorization, x-client-info, apikey, content-type, x-region' }
 const reply = (result: string, status = 200) =>
   new Response(JSON.stringify({ result }), { status, headers: { ...cors, 'Content-Type': 'application/json' } })
 
@@ -50,20 +50,28 @@ Deno.serve(async (req: Request) => {
     }
     if (!BREVO_API_KEY || !SENDER_EMAIL) return await failed('config')
 
+    const send = () => fetch('https://api.brevo.com/v3/smtp/email', {
+      method: 'POST',
+      headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+      signal: AbortSignal.timeout(15_000),
+      body: JSON.stringify({
+        sender: { name: SENDER_NAME, email: SENDER_EMAIL },
+        to: [{ email: data.email }],
+        subject: `${data.code} is your AIU Vanguard code`,
+        htmlContent: html(data.code),
+        textContent: `${SAY}\n\n${data.code}\n\n${WARN}\n${WARN_AR}`,
+      }),
+    })
     let res: Response
     try {
-      res = await fetch('https://api.brevo.com/v3/smtp/email', {
-        method: 'POST',
-        headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
-        signal: AbortSignal.timeout(15_000),
-        body: JSON.stringify({
-          sender: { name: SENDER_NAME, email: SENDER_EMAIL },
-          to: [{ email: data.email }],
-          subject: `${data.code} is your AIU Vanguard code`,
-          htmlContent: html(data.code),
-          textContent: `${SAY}\n\n${data.code}\n\n${WARN}\n${WARN_AR}`,
-        }),
-      })
+      res = await send()
+      // 429 = many mails left in the same moment. Two short tries more; the person is looking at the button.
+      for (const wait of [1500, 4000]) {
+        if (res.status !== 429) break
+        await res.body?.cancel()
+        await new Promise((r) => setTimeout(r, wait))
+        res = await send()
+      }
     } catch (e) { return await failed(String(e).slice(0, 40), false) }
     if (!res.ok) {
       const why = (await res.text()).slice(0, 300)

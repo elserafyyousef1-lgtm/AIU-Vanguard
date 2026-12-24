@@ -2,7 +2,9 @@
 // e-mail through Brevo and records what happened in notifications.email_status.
 // Security: secrets come from env only; the call is protected by a shared secret; it accepts only a
 // notification id and looks everything up itself, so it can only e-mail the rightful recipient, once.
-import { createClient } from 'jsr:@supabase/supabase-js@2'
+import { createClient, type SupabaseClient } from 'jsr:@supabase/supabase-js@2'
+
+declare const EdgeRuntime: { waitUntil(work: Promise<unknown>): void }
 
 const SUPABASE_URL = Deno.env.get('SUPABASE_URL')!
 const SERVICE_ROLE = Deno.env.get('SUPABASE_SERVICE_ROLE_KEY')!
@@ -63,6 +65,31 @@ function html(name: string, line: string, cta: string, href: string) {
   </td></tr></table></body></html>`
 }
 
+// A new course = an e-mail to everybody in the same second, and Brevo answers part of them with 429. Each of those
+// waits (about 3, 10, then 20 seconds or as long as Brevo says, at its own random moment) and asks again. Only after
+// 429: then nothing was sent, so nobody gets the same e-mail twice. All of it stays under a minute: notify_message()
+// trusts a 'queued' row for one minute, and the server itself lives 150 seconds.
+async function deliver(message: unknown): Promise<Response> {
+  const send = () => fetch('https://api.brevo.com/v3/smtp/email', {
+    method: 'POST',
+    headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
+    signal: AbortSignal.timeout(8_000),
+    body: JSON.stringify(message),
+  })
+  const end = Date.now() + 50_000
+  let res = await send()
+  for (const usual of [3, 10, 20]) {
+    if (res.status !== 429) break
+    const told = Number(res.headers.get('x-sib-ratelimit-reset') ?? res.headers.get('retry-after')) || 0
+    const wait = told > usual ? told * (1 + Math.random() / 4) : usual * (0.5 + Math.random())
+    if (Date.now() + wait * 1000 > end) break
+    await res.body?.cancel()
+    await new Promise((r) => setTimeout(r, wait * 1000))
+    res = await send()
+  }
+  return res
+}
+
 Deno.serve(async (req: Request) => {
   try {
     const admin = createClient(SUPABASE_URL, SERVICE_ROLE)
@@ -75,19 +102,30 @@ Deno.serve(async (req: Request) => {
     const { id } = await req.json().catch(() => ({ id: null }))
     if (!id) return new Response('no id', { status: 400 })
 
+    // The database hangs up after 5 seconds, so it gets its answer now and the work goes on behind it.
+    EdgeRuntime.waitUntil(handle(admin, id))
+    return new Response('accepted', { status: 202 })
+  } catch (e) {
+    console.error('[notify-email] error', String(e).slice(0, 300))
+    return new Response('error', { status: 500 })
+  }
+})
+
+async function handle(admin: SupabaseClient, id: string): Promise<void> {
+  try {
     // 2) load the notification (+ actor name, course tag)
     const { data } = await admin.from('notifications')
       .select('id, user_id, actor_id, type, meta, email_sent_at, conversation_id, post_id, post:post_id(course_tag), actor:actor_id(full_name)')
       .eq('id', id).maybeSingle()
     const n = data as unknown as Row | null
-    if (!n) return new Response('not found', { status: 200 })
-    if (n.email_sent_at) return new Response('already handled', { status: 200 })
+    if (!n) return
+    if (n.email_sent_at) return
 
     const done = (status: 'sent' | 'no_address' | 'off') =>
       admin.from('notifications').update({ email_sent_at: new Date().toISOString(), email_status: status }).eq('id', id)
 
     // A failure must be loud: mark the row and, unless only this one address is bad, tell the owner in
-    // the bell (the database keeps it to once a day, also when many e-mails fail at the same moment).
+    // the bell (the database keeps it to once a day for each reason, also when many e-mails fail at the same moment).
     const failed = async (reason: string, everyone = true) => {
       await admin.from('notifications').update({ email_status: 'failed' }).eq('id', id)
       if (everyone) await admin.rpc('notify_email_down', { p_reason: reason })
@@ -95,46 +133,47 @@ Deno.serve(async (req: Request) => {
 
     // 3) recipient: settings toggle + deliverable email (contact_email > real Google email > skip)
     const { data: prof } = await admin.from('profiles').select('full_name, settings').eq('id', n.user_id).single()
-    if (prof?.settings && prof.settings.emailNotifications === false) { await done('off'); return new Response('emails off', { status: 200 }) }
+    if (prof?.settings && prof.settings.emailNotifications === false) { await done('off'); return }
     const { data: priv } = await admin.from('user_private').select('contact_email').eq('user_id', n.user_id).maybeSingle()
     const { data: authUser } = await admin.auth.admin.getUserById(n.user_id)
     const authEmail = authUser?.user?.email ?? ''
     let to = ''
     if (priv?.contact_email && isEmail(priv.contact_email)) to = priv.contact_email
     else if (authEmail && isEmail(authEmail) && !authEmail.toLowerCase().endsWith('@aiu.edu.eg')) to = authEmail
-    if (!to) { await done('no_address'); return new Response('no deliverable email', { status: 200 }) }
+    if (!to) { await done('no_address'); return }
 
     // 4) build + send
     const c = content(n)
-    if (!c) return new Response('type not emailable', { status: 200 })
+    if (!c) return
     if (!BREVO_API_KEY || !SENDER_EMAIL) {
       console.error('[notify-email] MISSING CONFIG', { hasKey: !!BREVO_API_KEY, hasSender: !!SENDER_EMAIL })
       await failed('config')
-      return new Response('missing brevo config', { status: 500 })
+      return
     }
 
-    const res = await fetch('https://api.brevo.com/v3/smtp/email', {
-      method: 'POST',
-      headers: { 'api-key': BREVO_API_KEY, 'Content-Type': 'application/json', accept: 'application/json' },
-      body: JSON.stringify({
+    let res: Response
+    try {
+      res = await deliver({
         sender: { name: SENDER_NAME, email: SENDER_EMAIL },
         to: [{ email: to, name: prof?.full_name || undefined }],
         subject: c.subject,
         htmlContent: html(prof?.full_name || '', c.line, c.cta, c.href),
-      }),
-    })
+      })
+    } catch (e) {
+      console.error('[notify-email] no answer from brevo', String(e).slice(0, 200))
+      await failed('network')
+      return
+    }
     if (!res.ok) {
       const bodyText = (await res.text()).slice(0, 300)
       console.error('[notify-email] brevo failed', res.status, bodyText)
       // 400 = this message was refused (a bad recipient); every other refusal, or one about our sender, stops them all.
       await failed(/unrecognised IP/i.test(bodyText) ? 'ip' : String(res.status), res.status !== 400 || /sender/i.test(bodyText))
-      return new Response('brevo error', { status: 502 })
+      return
     }
     await done('sent')
     console.log('[notify-email] sent', n.type)
-    return new Response('sent', { status: 200 })
   } catch (e) {
     console.error('[notify-email] error', String(e).slice(0, 300))
-    return new Response('error', { status: 500 })
   }
-})
+}

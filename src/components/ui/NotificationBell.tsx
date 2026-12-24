@@ -34,6 +34,10 @@ const SECURITY_TEXT = (meta?: string | null) => meta === 'ai_cap'
 
 const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
   ? 'إيميلات الموقع واقفة: Brevo قافل على عناوين السيرفر. دوس هنا واقفل خاصية حظر العناوين.'
+  : why === '429'
+  ? 'جزء من إيميلات الموقع ماوصلش: إيميلات كتير خرجت في نفس اللحظة، أو حد اليوم في Brevo خلص. الإشعارات جوه الموقع شغالة عادي.'
+  : why === 'network'
+  ? 'جزء من إيميلات الموقع ماوصلش: Brevo ماردش علينا. الإشعارات جوه الموقع شغالة عادي.'
   : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
 
 // Notices from the system itself: Arabic, no person's name in front.
