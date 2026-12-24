@@ -102,7 +102,7 @@ export function HeroSection() {
           marginBottom:26,
         }}>
           <span style={{ width:6, height:6, borderRadius:'50%', background:'var(--accent)', boxShadow:'0 0 9px var(--crimson-glow)', flexShrink:0 }} />
-          <span style={{ fontFamily:'var(--font-mono)', fontSize:10.5, color:'var(--accent-2)', letterSpacing:'0.18em', textTransform:'uppercase' }}>
+          <span style={{ fontFamily:'var(--font-mono)', fontSize:11, color:'var(--accent-2)', letterSpacing:'0.18em', textTransform:'uppercase' }}>
             Alamein International University · CS Department
           </span>
         </div>
@@ -139,23 +139,10 @@ export function HeroSection() {
 
         {/* CTAs */}
         <div className="anim-4" style={{ display:'flex', gap:12, justifyContent:'center', flexWrap:'wrap' }}>
-          <Link href="/dashboard" style={{
-            padding:'13px 30px', borderRadius:12,
-            background:'linear-gradient(135deg, var(--accent), var(--accent-2))',
-            color:'white', textDecoration:'none', fontWeight:700, fontSize:14.5,
-            letterSpacing:'-0.01em',
-            boxShadow:'inset 0 1px 0 rgba(255,255,255,0.25), var(--shadow-crimson)',
-            transition:'all 0.2s',
-          }}>
+          <Link href="/dashboard" className="btn-primary">
             Get started →
           </Link>
-          <a href="#semesters" style={{
-            padding:'13px 28px', borderRadius:12,
-            background:'var(--glass)', border:'1px solid var(--br2)',
-            color:'var(--t)', textDecoration:'none', fontWeight:600, fontSize:14.5,
-            backdropFilter:'blur(10px)',
-            transition:'all 0.2s',
-          }}>
+          <a href="#semesters" className="btn-ghost">
             Browse semesters
           </a>
         </div>

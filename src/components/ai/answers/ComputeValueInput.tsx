@@ -25,13 +25,13 @@ export function ComputeValueInput({ payload, value, onChange, review, fieldResul
             <span style={{ flex: '0 0 44%', fontSize: 12.5, color: 'var(--t2)' }}>{f.label}</span>
             {review ? (
               <span style={{ flex: 1, display: 'flex', flexDirection: 'column' }}>
-                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: ok ? '#3fae6a' : 'var(--accent)' }}>{mine || '—'}</span>
+                <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 700, color: ok ? '#3fae6a' : 'var(--accent-text)' }}>{mine || '—'}</span>
                 {!ok && f.answer !== undefined && <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, color: '#3fae6a' }}>✓ {f.answer}</span>}
               </span>
             ) : (
               <input value={mine} onChange={e => onChange?.({ ...(value || {}), [f.key]: e.target.value })}
-                spellCheck={false} autoComplete="off" placeholder={f.format === 'hex32' ? '0x…' : ''}
-                style={{ flex: 1, minWidth: 0, boxSizing: 'border-box', padding: '7px 10px', borderRadius: 8, border: '1px solid var(--br)', background: 'var(--s3)', color: 'var(--t)', fontFamily: 'var(--font-mono)', fontSize: 13 }} />
+                spellCheck={false} autoComplete="off" placeholder={f.format === 'hex32' ? '0x…' : ''} aria-label={f.label}
+                className="input" style={{ flex: 1, minWidth: 0, minHeight: 40, padding: '8px 12px', borderColor: 'var(--br2)', background: 'var(--s3)', fontFamily: 'var(--font-mono)' }} />
             )}
           </div>
         )

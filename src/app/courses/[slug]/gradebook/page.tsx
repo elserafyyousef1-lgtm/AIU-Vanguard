@@ -112,7 +112,7 @@ export default function GradebookPage() {
     return (
       <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}><SiteNav /><main style={{ maxWidth: 760, margin: '0 auto', padding: 40, color: 'var(--t2)' }}>
         Could not load the gradebook.{' '}
-        <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+        <button onClick={() => { setLoading(true); load() }} className="btn-link">Try again</button>
       </main></div>
     )
   }
@@ -126,7 +126,7 @@ export default function GradebookPage() {
     return (
       <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}><SiteNav /><main style={{ maxWidth: 760, margin: '0 auto', padding: 40, color: 'var(--t2)' }}>
         Could not load the gradebook.{' '}
-        <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+        <button onClick={() => { setLoading(true); load() }} className="btn-link">Try again</button>
       </main></div>
     )
   }
@@ -146,16 +146,16 @@ export default function GradebookPage() {
         {/* Controls */}
         <div style={{ display: 'flex', gap: 10, flexWrap: 'wrap', alignItems: 'center', marginBottom: 16 }}>
           <div style={{ position: 'relative', flex: '1 1 220px' }}>
-            <Search size={14} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--t3)' }} />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search students…" style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 34px', borderRadius: 10, background: 'var(--s2)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }} />
+            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)' }} />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search students…" aria-label="Search students" style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 34px', borderRadius: 11, background: 'var(--s2)', border: '1px solid var(--br2)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }} />
           </div>
-          <select value={asgFilter} onChange={e => setAsgFilter(e.target.value)} style={ctrl}>
+          <select value={asgFilter} onChange={e => setAsgFilter(e.target.value)} aria-label="Assignment" style={filter}>
             <option value="">All assignments</option>
             {assignments.map(a => <option key={a.id} value={a.id}>{a.title}</option>)}
           </select>
-          <button onClick={() => setSortDesc(s => !s)} style={ctrl}><ArrowUpDown size={14} /> Final {sortDesc ? '↓' : '↑'}</button>
-          {canWeights && <button onClick={() => setShowCats(true)} style={ctrl}><SlidersHorizontal size={14} /> Weights</button>}
-          <button onClick={exportCsv} disabled={rows.length === 0 || !canGrade} style={{ ...ctrl, background: 'var(--accent)', color: 'white', border: 'none', fontWeight: 700 }}><Download size={14} /> Export CSV</button>
+          <button onClick={() => setSortDesc(s => !s)} className="btn-subtle btn-sm" aria-label={`Sort by final grade, ${sortDesc ? 'highest' : 'lowest'} first`}><ArrowUpDown size={14} /> Final {sortDesc ? '↓' : '↑'}</button>
+          {canWeights && <button onClick={() => setShowCats(true)} className="btn-subtle btn-sm"><SlidersHorizontal size={14} /> Weights</button>}
+          <button onClick={exportCsv} disabled={rows.length === 0 || !canGrade} className="btn-primary btn-sm"><Download size={14} /> Export CSV</button>
         </div>
 
         {!canGrade ? (
@@ -171,7 +171,7 @@ export default function GradebookPage() {
                 <tr>
                   <th style={{ ...th, position: 'sticky', left: 0, zIndex: 2, background: 'var(--s3)', textAlign: 'left', minWidth: 160 }}>Student</th>
                   {visibleAsg.map(a => (
-                    <th key={a.id} style={th}>{a.title}<div style={{ fontSize: 10, color: 'var(--t3)', fontWeight: 500 }}>/{a.max_points}</div></th>
+                    <th key={a.id} style={th}>{a.title}<div style={{ fontSize: 11, color: 'var(--t3)', fontWeight: 500 }}>/{a.max_points}</div></th>
                   ))}
                   <th style={{ ...th, background: 'var(--s4)' }}>Final</th>
                   <th style={{ ...th, background: 'var(--s4)' }}>Letter</th>
@@ -212,5 +212,6 @@ export default function GradebookPage() {
 
 const th: React.CSSProperties = { padding: '11px 12px', textAlign: 'center', fontSize: 11.5, fontWeight: 700, color: 'var(--t2)', textTransform: 'uppercase', letterSpacing: '0.03em', borderBottom: '1px solid var(--br)', whiteSpace: 'nowrap', background: 'var(--s3)' }
 const td: React.CSSProperties = { padding: '10px 12px', textAlign: 'center', borderBottom: '1px solid var(--br)', whiteSpace: 'nowrap' }
-const ctrl: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '9px 14px', borderRadius: 10, background: 'var(--s2)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }
+// maxWidth: a select is as wide as its longest title, which is wider than a phone
+const filter: React.CSSProperties = { maxWidth: '100%', minHeight: 38, padding: '8px 14px', borderRadius: 11, background: 'var(--s3)', border: '1px solid var(--br2)', color: 'var(--t)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }
 const empty: React.CSSProperties = { padding: 40, textAlign: 'center', color: 'var(--t3)', border: '1px dashed var(--br)', borderRadius: 14, fontSize: 13.5 }

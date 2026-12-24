@@ -5,13 +5,13 @@ import { useEffect, useState, useCallback } from 'react'
 import Link from 'next/link'
 import { createClient } from '@/lib/supabase/client'
 import toast from 'react-hot-toast'
-import { Users, GraduationCap, BookOpen, Hourglass, Plus, Pencil, Trash2, UserCog, ArrowRight } from 'lucide-react'
+import { Users, GraduationCap, BookOpen, Hourglass, Plus, Pencil, Trash2, UserCog, ArrowRight, X } from 'lucide-react'
 import { TeachRequests } from '@/components/course/TeachRequests'
 import { StudentCenter } from './StudentCenter'
 import { CourseModal, type CourseRow } from './CourseModal'
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
-import { StatSkeleton } from './DoctorHub'
+import { StatSkeleton, deleteBtn } from './DoctorHub'
 
 export function AdminHub() {
   const supabase = createClient()
@@ -58,19 +58,19 @@ export function AdminHub() {
   const card = (icon: any, label: string, value: number, color: string) => (
     <Card padding={18}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <div style={{ width: 30, height: 30, borderRadius: 9, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
+        <div style={{ width: 30, height: 30, borderRadius: 9, background: `color-mix(in srgb, ${color} 10%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
         <span style={{ fontSize: 12, color: 'var(--t3)', fontWeight: 600 }}>{label}</span>
       </div>
       <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--t)', letterSpacing: '-0.02em' }}>{failed ? '—' : value}</div>
     </Card>
   )
 
-  return (
+  return (<>
     <div className="anim-2">
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(160px,1fr))', gap: 14, marginBottom: 26 }}>
         {loading ? [0, 1, 2, 3].map(i => <StatSkeleton key={i} />) : (
           <>
-            {card(<Users size={15} />, 'Students', stats.students, 'var(--accent)')}
+            {card(<Users size={15} />, 'Students', stats.students, 'var(--accent-text)')}
             {card(<GraduationCap size={15} />, 'Doctors', stats.doctors, '#10b981')}
             {card(<BookOpen size={15} />, 'Courses', stats.courses, '#8b5cf6')}
             {card(<Hourglass size={15} />, 'Pending Requests', stats.pending, '#f59e0b')}
@@ -94,14 +94,14 @@ export function AdminHub() {
           background: 'linear-gradient(90deg, rgba(224,38,75,0.12), rgba(168,19,47,0.08))',
           border: '1px solid var(--accent-br)', borderRadius: 14, cursor: 'pointer',
         }}>
-          <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(224,38,75,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', flexShrink: 0 }}>
+          <div style={{ width: 38, height: 38, borderRadius: 10, background: 'rgba(224,38,75,0.18)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-text)', flexShrink: 0 }}>
             <UserCog size={18} />
           </div>
           <div style={{ flex: 1, minWidth: 0 }}>
             <div style={{ fontWeight: 800, color: 'var(--t)', fontSize: 15 }}>People &amp; Roles</div>
             <div style={{ fontSize: 12.5, color: 'var(--t2)' }}>Search everyone, change roles, assign masters &amp; guiders to courses</div>
           </div>
-          <ArrowRight size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+          <ArrowRight size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
         </div>
       </Link>
 
@@ -111,7 +111,7 @@ export function AdminHub() {
       <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22 }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 12, marginBottom: 16, flexWrap: 'wrap' }}>
           <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: 800, color: 'var(--t)' }}>
-            <BookOpen size={16} style={{ color: 'var(--accent)' }} /> Course Management
+            <BookOpen size={16} style={{ color: 'var(--accent-text)' }} /> Course Management
           </h2>
           <Button onClick={() => setModal({ course: null })} size="sm" icon={<Plus size={14} />}>Create Course</Button>
         </div>
@@ -131,24 +131,25 @@ export function AdminHub() {
           <div style={{ display: 'flex', flexDirection: 'column', gap: 6, maxHeight: 320, overflowY: 'auto' }}>
             {courses.map(c => (
               <div key={c.id} style={{
-                display: 'flex', alignItems: 'center', gap: 10,
-                padding: '9px 13px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)',
+                display: 'flex', alignItems: 'center', gap: '6px 10px', flexWrap: 'wrap',
+                padding: '6px 7px 6px 13px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)',
               }}>
-                <span style={{ width: 22, height: 22, borderRadius: 6, background: (c.color || 'var(--accent)') + '22', display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, flexShrink: 0 }}>{c.icon || '📘'}</span>
+                <span style={{ width: 22, height: 22, borderRadius: 6, background: `color-mix(in srgb, ${c.color || 'var(--accent)'} 13%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 13, flexShrink: 0 }}>{c.icon || '📘'}</span>
                 <span style={{ fontSize: 11, color: 'var(--t3)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>S{c.semester_id}</span>
                 <span style={{ fontSize: 12.5, fontWeight: 800, color: c.color || 'var(--accent)', fontFamily: 'var(--font-mono)', flexShrink: 0 }}>{c.code}</span>
-                <span style={{ flex: 1, fontSize: 13, fontWeight: 600, color: 'var(--t)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</span>
-                {c.has_ai && <span title="AI enabled" style={{ fontSize: 11, color: 'var(--accent)' }}>✦</span>}
-                <button title="Edit course" onClick={() => setModal({ course: c })} style={iconBtn('var(--t2)')}><Pencil size={12} /></button>
-                {confirmDelete === c.id ? (
-                  <>
-                    <button title="Confirm delete (removes enrollments & assignments)" onClick={() => deleteCourse(c)}
-                      style={{ height: 26, padding: '0 9px', borderRadius: 8, background: '#ef4444', border: 'none', color: 'white', cursor: 'pointer', fontSize: 11, fontWeight: 700, fontFamily: 'var(--font)', flexShrink: 0 }}>Delete</button>
-                    <button title="Cancel" onClick={() => setConfirmDelete(null)} style={iconBtn('var(--t3)')}>✕</button>
-                  </>
-                ) : (
-                  <button title="Delete course" onClick={() => setConfirmDelete(c.id as string)} style={iconBtn('#ef4444')}><Trash2 size={12} /></button>
-                )}
+                <span style={{ flex: '1 1 110px', fontSize: 13, fontWeight: 600, color: 'var(--t)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</span>
+                {c.has_ai && <span title="AI enabled" style={{ fontSize: 11, color: 'var(--accent-text)' }}>✦</span>}
+                <span style={{ display: 'flex', alignItems: 'center', gap: 6, marginInlineStart: 'auto' }}>
+                  <button title="Edit course" aria-label={`Edit ${c.code}`} onClick={() => setModal({ course: c })} className="btn-subtle btn-icon" style={{ color: 'var(--t2)' }}><Pencil size={15} /></button>
+                  {confirmDelete === c.id ? (
+                    <>
+                      <button title="Confirm delete (removes enrollments & assignments)" onClick={() => deleteCourse(c)} className="btn-danger btn-sm" style={{ marginInlineStart: 6 }}>Delete</button>
+                      <button title="Cancel" aria-label="Cancel" onClick={() => setConfirmDelete(null)} className="btn-subtle btn-icon" style={{ color: 'var(--t2)' }}><X size={15} /></button>
+                    </>
+                  ) : (
+                    <button title="Delete course" aria-label={`Delete ${c.code}`} onClick={() => setConfirmDelete(c.id as string)} className={deleteBtn} style={{ marginInlineStart: 6 }}><Trash2 size={15} /></button>
+                  )}
+                </span>
               </div>
             ))}
           </div>
@@ -156,19 +157,15 @@ export function AdminHub() {
       </section>
 
       <StudentCenter />
-
-      {modal && (
-        <CourseModal
-          course={modal.course}
-          onClose={() => setModal(null)}
-          onSaved={() => { setModal(null); load() }}
-        />
-      )}
     </div>
-  )
-}
 
-const iconBtn = (color: string): React.CSSProperties => ({
-  width: 26, height: 26, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
-  background: 'transparent', border: '1px solid var(--br)', color, cursor: 'pointer', flexShrink: 0,
-})
+    {/* Outside .anim-2: its transform would hold a fixed window inside the hub instead of the screen. */}
+    {modal && (
+      <CourseModal
+        course={modal.course}
+        onClose={() => setModal(null)}
+        onSaved={() => { setModal(null); load() }}
+      />
+    )}
+  </>)
+}

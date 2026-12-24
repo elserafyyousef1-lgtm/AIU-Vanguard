@@ -8,6 +8,7 @@ import { createClient } from '@/lib/supabase/client'
 import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
 import { COURSES_HREF } from '@/lib/navigation'
 import toast from 'react-hot-toast'
 import { BookOpen, Clock, Lock, CheckCircle2, MessageSquare, Loader2, ArrowLeft, GraduationCap, Hourglass } from 'lucide-react'
@@ -29,6 +30,7 @@ export default function SemesterPage() {
   const [loading, setLoading] = useState(true)
   const [failed, setFailed] = useState(false)
   const [busy, setBusy] = useState<string | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
 
   const load = useCallback(async () => {
     // Supabase returns errors instead of throwing. Unchecked, a dropped connection looks like
@@ -117,62 +119,72 @@ export default function SemesterPage() {
 
   const actionArea = (c: Course) => {
     const isBusy = busy === c.code
+    const spin = <Loader2 size={13} className="animate-spin" />
     // Owner / Admin: direct full access
     if (role === 'owner' || role === 'admin') {
-      return <Link href={`/courses/${c.code.toLowerCase()}`} style={btnPrimary}>Open</Link>
+      return <Link href={`/courses/${c.code.toLowerCase()}`} className="btn-primary btn-sm">Open</Link>
     }
     // Doctor: request → pending → approved(open)
     if (role === 'doctor') {
       if (myCourses.includes(c.code)) {
-        return <Link href={`/courses/${c.code.toLowerCase()}`} style={btnPrimary}>Open · Manage</Link>
+        return <Link href={`/courses/${c.code.toLowerCase()}`} className="btn-primary btn-sm">Open · Manage</Link>
       }
       const req = requests.find(r => r.course_id === c.id)
       if (req?.status === 'pending') {
         return <span style={{ ...pill, color: '#f59e0b', borderColor: '#f59e0b' }}><Hourglass size={12} /> Pending approval</span>
       }
       return (
-        <button onClick={() => requestTeach(c)} disabled={isBusy} style={btnOutline}>
-          {isBusy ? '...' : <><GraduationCap size={13} /> Request to Teach</>}
+        <button onClick={() => requestTeach(c)} disabled={isBusy} className="btn-ghost btn-sm">
+          {isBusy ? spin : <GraduationCap size={13} />} Request to Teach
         </button>
       )
     }
     // Master / Guider: open if assigned
     if (role === 'master' || role === 'guider') {
       return myCourses.includes(c.code)
-        ? <Link href={`/courses/${c.code.toLowerCase()}`} style={btnPrimary}>Open</Link>
+        ? <Link href={`/courses/${c.code.toLowerCase()}`} className="btn-primary btn-sm">Open</Link>
         : <span style={{ ...pill, color: 'var(--t3)', borderColor: 'var(--br)' }}>Not assigned</span>
     }
     // Student: full enrollment flow
     const e = enrollments.find(i => i.course === c.code)
     if (!e) {
-      return <button onClick={() => enroll(c.code)} disabled={isBusy} style={btnPrimary as any}>
-        {isBusy ? <Loader2 size={13} className="animate-spin" /> : 'Enroll'}
+      return <button onClick={() => enroll(c.code)} disabled={isBusy} className="btn-primary btn-sm">
+        {isBusy && spin} Enroll
       </button>
     }
     if (e.completed) {
       return (
         <div style={rowGap}>
           <span style={{ ...pill, color: '#10b981', borderColor: '#10b981' }}><CheckCircle2 size={12} /> Completed</span>
-          <button onClick={() => cancelOrRemove(e)} disabled={isBusy} style={btnOutline}>{isBusy ? '...' : 'Remove'}</button>
+          <button disabled={isBusy} className="btn-ghost btn-sm" onClick={() => setAsk({
+            title: 'Remove this course from your list?',
+            text: `The record that you finished ${c.code} will be deleted. This cannot be undone.`,
+            yes: 'Remove', run: () => cancelOrRemove(e),
+          })}>{isBusy && spin} Remove</button>
         </div>
       )
     }
     if (editable(e)) {
       return (
         <div style={rowGap}>
-          <span style={{ ...pill, color: 'var(--accent)', borderColor: 'var(--accent)' }}><Clock size={12} /> Editable {hoursLeft(e)}h</span>
-          <button onClick={() => cancelOrRemove(e)} disabled={isBusy} style={{ ...btnOutline, borderColor: '#ef4444', color: '#ef4444' }}>{isBusy ? '...' : 'Cancel'}</button>
-          <Link href={`/courses/${c.code.toLowerCase()}`} style={btnOutline}>Open</Link>
+          <span style={{ ...pill, color: 'var(--t2)', borderColor: 'transparent', padding: '6px 0' }}><Clock size={12} /> Editable {hoursLeft(e)}h</span>
+          <Link href={`/courses/${c.code.toLowerCase()}`} className="btn-primary btn-sm">Open</Link>
+          {/* "Leave course", because the dialog already has a "Cancel" that means "go back". */}
+          <button disabled={isBusy} className="btn-ghost btn-sm" onClick={() => setAsk({
+            title: 'Cancel this enrollment?',
+            text: `${c.code} will leave your courses. You can enroll in it again later.`,
+            yes: 'Leave course', run: () => cancelOrRemove(e),
+          })}>{isBusy && spin} Cancel</button>
         </div>
       )
     }
     return (
       <div style={rowGap}>
         <span style={{ ...pill, color: 'var(--t3)', borderColor: 'var(--br)' }}><Lock size={11} /> Enrolled</span>
-        <button onClick={() => requestChange(c.code)} disabled={isBusy} style={btnOutline}>
-          {isBusy ? '...' : <><MessageSquare size={12} /> Request change</>}
+        <button onClick={() => requestChange(c.code)} disabled={isBusy} className="btn-ghost btn-sm">
+          {isBusy ? spin : <MessageSquare size={13} />} Request change
         </button>
-        <Link href={`/courses/${c.code.toLowerCase()}`} style={btnPrimary}>Open</Link>
+        <Link href={`/courses/${c.code.toLowerCase()}`} className="btn-primary btn-sm">Open</Link>
       </div>
     )
   }
@@ -202,7 +214,7 @@ export default function SemesterPage() {
     <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}>
       <SiteNavView active={COURSES_HREF} user={navUser} isAdmin={isAdmin} loading={authLoading} onLogout={handleLogout} />
       <main style={{ maxWidth: 760, margin: '0 auto', padding: '28px 16px 60px' }}>
-        <Link href="/" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--t3)', fontSize: 13, textDecoration: 'none', marginBottom: 18 }}>
+        <Link href="/" className="tap" style={{ display: 'inline-flex', alignItems: 'center', gap: 6, color: 'var(--t3)', fontSize: 13, textDecoration: 'none', padding: '10px 0', margin: '-10px 0 8px' }}>
           <ArrowLeft size={14} /> All semesters
         </Link>
         <h1 style={{ fontSize: 'clamp(22px,4vw,30px)', fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--t)', marginBottom: 4 }}>
@@ -224,7 +236,7 @@ export default function SemesterPage() {
         ) : failed ? (
           <div style={rowGap}>
             <span style={{ color: 'var(--t3)', fontSize: 14 }}>Could not load this semester.</span>
-            <button onClick={() => { setLoading(true); load() }} style={btnOutline}>Try again</button>
+            <button onClick={() => { setLoading(true); load() }} className="btn-ghost btn-sm">Try again</button>
           </div>
         ) : courses.length === 0 ? (
           <p style={{ color: 'var(--t3)', fontSize: 14 }}>No courses in this semester yet.</p>
@@ -236,9 +248,9 @@ export default function SemesterPage() {
                 padding: '15px 18px', borderRadius: 14,
                 background: 'var(--s2)', border: '1px solid var(--br)',
               }}>
-                <BookOpen size={17} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+                <BookOpen size={17} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
                 <div style={{ flex: 1, minWidth: 140 }}>
-                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
+                  <div style={{ fontSize: 13, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
                   <div style={{ fontSize: 14.5, fontWeight: 700, color: 'var(--t)' }}>{c.title}</div>
                   {c.subtitle && <div style={{ fontSize: 12, color: 'var(--t3)', marginTop: 2 }}>{c.subtitle}</div>}
                 </div>
@@ -248,6 +260,7 @@ export default function SemesterPage() {
           </div>
         )}
       </main>
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   )
 }
@@ -257,14 +270,4 @@ const rowGap: React.CSSProperties = { display: 'flex', alignItems: 'center', gap
 const pill: React.CSSProperties = {
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 11px',
   borderRadius: 8, border: '1px solid', fontSize: 11.5, fontWeight: 700, background: 'transparent',
-}
-const btnPrimary: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 16px', borderRadius: 9,
-  background: 'var(--accent)', color: 'white', border: 'none',
-  fontSize: 12.5, fontWeight: 700, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
-}
-const btnOutline: React.CSSProperties = {
-  display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 9,
-  background: 'transparent', color: 'var(--t2)', border: '1px solid var(--br)',
-  fontSize: 12.5, fontWeight: 600, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
 }

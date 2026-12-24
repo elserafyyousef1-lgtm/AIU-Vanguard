@@ -1,16 +1,27 @@
 'use client'
-// src/app/messages/page.tsx — premium rewrite
-import { useEffect, useState, useCallback, useRef } from 'react'
+// src/app/messages/page.tsx — the chat between two people. Looks live in messages.module.css.
+import { Fragment, useEffect, useLayoutEffect, useState, useCallback, useRef } from 'react'
 import Link from 'next/link'
 import { useRouter } from 'next/navigation'
 import { createClient, liveTopic } from '@/lib/supabase/client'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import { RoleGuide } from '@/components/ui/RoleGuide'
+import { Avatar } from '@/components/ui/Avatar'
+import { Button } from '@/components/ui/Button'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
+import { Dropdown } from '@/components/ui/Dropdown'
+import { Lightbox } from '@/components/ui/Lightbox'
+import { Modal } from '@/components/ui/Modal'
+import { RichLines } from '@/components/community/parts'
 import toast from 'react-hot-toast'
-import { Loader2, Send, Plus, ArrowLeft, MessageSquare, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Ban } from 'lucide-react'
+import { Loader2, ArrowUp, ArrowDown, Plus, ArrowLeft, MessageCircle, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Check, Ban, Search, MoreHorizontal, Copy, UserRound } from 'lucide-react'
 import { openConversation, CANT_MESSAGE } from '@/lib/chat'
 import { useOnlineUsers } from '@/lib/presence'
+import { setOpenChat } from '@/lib/notificationStore'
+import { readyImage } from '@/lib/image'
+import { nameMatches } from '@/lib/search'
+import css from './messages.module.css'
 
 interface Party { id: string; full_name: string; role: string; avatar_url?: string }
 interface Conversation {
@@ -22,6 +33,13 @@ interface Message {
   id: string; conversation_id: string; sender_id: string
   content: string; image_url?: string | null; liked_at?: string | null; created_at: string
   read_at?: string | null
+}
+// A message on its way. It is on screen at once; it leaves this list when the saved one arrives.
+interface Outgoing {
+  key: string; conv: string; content: string; photo: File | null; preview: string | null
+  url: string | null                 // the uploaded photo, kept so "Try again" does not upload it twice
+  before: Set<string>; at: number    // what was in the chat already, to recognise the saved copy of this one
+  state: 'sending' | 'failed'
 }
 
 // Compact relative time for the conversation list (Teams/WhatsApp style).
@@ -49,25 +67,20 @@ const dayLabel = (iso: string) => {
 const roleLabel = (r?: string) =>
   r === 'owner' ? 'Owner' : r === 'admin' ? 'Admin' : r === 'doctor' ? 'Doctor' : r === 'master' ? 'Master' : r === 'guider' ? 'Guider' : 'Student'
 
-function Avatar({ party, size = 42 }: { party: Party; size?: number }) {
-  return (
-    <div style={{
-      width: size, height: size, borderRadius: '50%', overflow: 'hidden', flexShrink: 0,
-      background: 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-      display: 'flex', alignItems: 'center', justifyContent: 'center',
-      color: 'white', fontWeight: 700, fontSize: size * 0.4,
-    }}>
-      {party.avatar_url
-        ? <img src={party.avatar_url} alt="" style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-        : (party.full_name || 'U')[0].toUpperCase()}
-    </div>
-  )
-}
+// One to three emoji and nothing else are shown large.
+const EMOJI_ONLY = new RegExp('^(?:(?:\\p{Regional_Indicator}{2}|\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|\\uFE0F)?(?:\\u200D\\p{Extended_Pictographic}(?:\\p{Emoji_Modifier}|\\uFE0F)?)*)\\s*){1,3}$', 'u')
 
-// Green dot next to a name = this person has the site open right now. Offline = no dot.
-function OnlineDot() {
-  return <span role="img" aria-label="Online" title="Online" style={{ width: 8, height: 8, borderRadius: '50%', flexShrink: 0, background: 'var(--accent-green)', boxShadow: '0 0 0 2px color-mix(in srgb, var(--accent-green) 22%, transparent)' }} />
-}
+const onPhone = () => window.matchMedia('(max-width: 767px)').matches
+const byTouch = () => window.matchMedia('(hover: none)').matches
+const chatInUrl = () => window.location.hash.match(/^#c-([\da-f-]{36})$/i)?.[1] ?? null
+const GROUP_MS = 5 * 60_000
+const PAGE = 80                    // messages loaded at a time
+
+// What was typed and not sent, per person and conversation. It lives as long as the tab, so it survives a look at
+// another page; it is never written to the disk, because university computers are shared.
+const drafts: Record<string, string> = {}
+// On a phone the usual place of a notice is on top of the box where you write.
+const complain = (text: string) => toast.error(text, onPhone() ? { position: 'top-center' } : undefined)
 
 export default function MessagesPage() {
   const router = useRouter()
@@ -90,26 +103,41 @@ export default function MessagesPage() {
   const [showNew, setShowNew] = useState(false)
   const [people, setPeople] = useState<Party[] | null>(null)   // null = still loading
   const [blocked, setBlocked] = useState<Set<string>>(new Set())      // people I blocked
-  const [confirmBlock, setConfirmBlock] = useState(false)             // two-step block
   const [taMap, setTaMap] = useState<Record<string, string[]>>({})  // user_id → assigned courses
   const [searchQ, setSearchQ] = useState('')
   const [imgFile, setImgFile] = useState<File | null>(null)
-  const imgRef = useRef<File | null>(null)          // the photo picked right now, for a send that ends later
-  imgRef.current = imgFile
   const [imgPreview, setImgPreview] = useState<string | null>(null)
-  const [sending, setSending] = useState(false)
+  const [outbox, setOutbox] = useState<Outgoing[]>([])
+  const sendChain = useRef<Promise<unknown>>(Promise.resolve())   // one after the other, so the order is kept
   const [loadError, setLoadError] = useState(false)          // distinguish a failed load from a truly-empty inbox
-  const [confirmDel, setConfirmDel] = useState<string | null>(null)  // two-step delete for a message
+  const [ask, setAsk] = useState<Ask | null>(null)           // "are you sure?" before a delete or a block
+  const [listQ, setListQ] = useState('')                     // search in my conversations
+  const [openMsg, setOpenMsg] = useState<string | null>(null)   // phone: the message whose actions are open
+  const [zoom, setZoom] = useState<string | null>(null)
+  const [away, setAway] = useState(false)                    // scrolled up, away from the newest message
+  const [below, setBelow] = useState(0)                      // messages that arrived meanwhile
+  const [freshId, setFreshId] = useState<string | null>(null)   // the "New" line sits above this message
+  const freshFor = useRef<string | null>(null)
+  const freshRef = useRef<HTMLDivElement>(null)
+  const goToFresh = useRef(false)
+  const loadSeq = useRef(0), loadShown = useRef(0)           // an older answer must not replace a newer one
+  const [hasOlder, setHasOlder] = useState(false)
+  const howMany = useRef(PAGE)
+  const keepPlace = useRef<number | null>(null)              // distance from the end, while older messages are added above
+  const lastSeenId = useRef<string | null>(null)
+  const threadRef = useRef<HTMLElement>(null)
+  const mounted = useRef(true)
   const scrollRef = useRef<HTMLDivElement>(null)
-  const taRef = useRef<HTMLTextAreaElement>(null)   // so we can reset its auto-grown height after send
+  const taRef = useRef<HTMLTextAreaElement>(null)
   const activeRef = useRef<string | null>(null)     // the thread on screen, for answers that arrive late
   activeRef.current = activeId
   const onlineIds = useOnlineUsers()
   const pinnedRef = useRef(true)                    // is the thread scrolled to the bottom? (don't yank the user up)
+  const lastTop = useRef(0)
 
-  const scrollToBottom = useCallback(() => {
+  const scrollToBottom = useCallback((smooth = false) => {
     const el = scrollRef.current
-    if (el) el.scrollTop = el.scrollHeight
+    if (el) el.scrollTo({ top: el.scrollHeight, behavior: smooth ? 'smooth' : 'auto' })
   }, [])
 
   useEffect(() => {
@@ -145,15 +173,27 @@ export default function MessagesPage() {
   useEffect(() => { loadConvos() }, [loadConvos])
 
   const loadMessages = useCallback(async (convId: string) => {
+    const seq = ++loadSeq.current
     const { data, error } = await supabase
       .from('messages').select('*').eq('conversation_id', convId)
-      .order('created_at', { ascending: true })
+      .order('created_at', { ascending: false }).limit(howMany.current + 1)
     if (activeRef.current !== convId) return   // the user has moved to another thread meanwhile
     setThreadLoading(false); setThreadFailed(!!error)
     if (error) return                          // keep what is on screen: a lost request is not an empty chat
-    setMessages((data as any) || [])
-    // Mark incoming messages as read
-    if (userId) {
+    if (seq < loadShown.current) return
+    loadShown.current = seq
+    setHasOlder((data?.length ?? 0) > howMany.current)
+    const rows = ((data as Message[]) || []).slice(0, howMany.current).reverse()
+    if (freshFor.current !== convId) {         // first look at this chat: where do the unread ones start?
+      freshFor.current = convId
+      const first = rows.find(m => m.sender_id !== userId && !m.read_at)?.id ?? null
+      goToFresh.current = !!first
+      setFreshId(first)
+    }
+    setMessages(rows)
+    // Mark incoming messages as read. Only when the page is in front of somebody: a chat left open in another
+    // tab is not a chat that was read, and the sender must not see "Seen".
+    if (userId && document.visibilityState === 'visible') {
       await supabase.from('messages')
         .update({ read_at: new Date().toISOString() })
         .eq('conversation_id', convId)
@@ -169,7 +209,61 @@ export default function MessagesPage() {
   useEffect(() => { if (activeId) { pinnedRef.current = true; loadMessages(activeId).then(() => loadConvos()) } }, [activeId, loadMessages, loadConvos])
   // Only auto-scroll to the newest message when the user is already near the bottom — never
   // yank them up out of history they're re-reading.
-  useEffect(() => { if (pinnedRef.current) scrollToBottom() }, [messages, scrollToBottom])
+  useLayoutEffect(() => {
+    const el = scrollRef.current
+    const at = messages.findIndex(m => m.id === lastSeenId.current)
+    const news = at < 0 ? 0 : messages.slice(at + 1).filter(m => m.sender_id !== userId).length
+    lastSeenId.current = messages[messages.length - 1]?.id ?? null
+    if (!el) return
+    if (keepPlace.current !== null) { el.scrollTop = el.scrollHeight - keepPlace.current; keepPlace.current = null; return }
+    if (goToFresh.current && freshRef.current) {      // many unread: start reading at the first one, not at the last
+      goToFresh.current = false
+      const top = freshRef.current.getBoundingClientRect().top - el.getBoundingClientRect().top + el.scrollTop - 44
+      if (el.scrollHeight - top > el.clientHeight) { el.scrollTop = top; pinnedRef.current = false; return }
+    }
+    if (pinnedRef.current) scrollToBottom()
+    else if (news) setBelow(n => n + news)
+  }, [messages, outbox, scrollToBottom, userId])
+  const showOlder = () => {
+    const el = scrollRef.current
+    if (!el || !activeId) return
+    howMany.current += PAGE
+    keepPlace.current = el.scrollHeight - el.scrollTop
+    void loadMessages(activeId)
+  }
+  // The room for messages gets smaller when the keyboard opens or the box grows: stay at the newest one.
+  useEffect(() => {
+    const el = scrollRef.current
+    if (!el) return
+    const watch = new ResizeObserver(() => { if (pinnedRef.current) scrollToBottom() })
+    watch.observe(el)
+    return () => watch.disconnect()
+  }, [activeId, convos.length > 0, scrollToBottom])
+  // An iPhone does not make the page shorter for its keyboard, so the chat follows the part that can be seen.
+  useEffect(() => {
+    const vv = window.visualViewport
+    if (!activeId || !vv) return
+    const fit = () => {
+      const el = threadRef.current
+      if (!el || vv.scale > 1.01) return
+      el.style.setProperty('--vvh', `${vv.height}px`); el.style.setProperty('--vvt', `${vv.offsetTop}px`)
+    }
+    fit()
+    vv.addEventListener('resize', fit); vv.addEventListener('scroll', fit)
+    return () => { vv.removeEventListener('resize', fit); vv.removeEventListener('scroll', fit) }
+  }, [activeId])
+  // A phone that slept missed the live messages: catch up (and only now mark them as read).
+  useEffect(() => {
+    const back = () => {
+      if (document.visibilityState !== 'visible') return
+      if (activeRef.current) void loadMessages(activeRef.current).then(() => loadConvos())
+      else void loadConvos()
+    }
+    document.addEventListener('visibilitychange', back); window.addEventListener('online', back)
+    return () => { document.removeEventListener('visibilitychange', back); window.removeEventListener('online', back) }
+  }, [loadMessages, loadConvos])
+  // No ding for a message that appears in front of the reader.
+  useEffect(() => { setOpenChat(activeId); return () => setOpenChat(null) }, [activeId])
 
   // Deep-link: /messages?c=<conversation_id> (from a message notification) opens that thread.
   // Read from window (not useSearchParams) so the static page needs no Suspense boundary.
@@ -179,6 +273,33 @@ export default function MessagesPage() {
     const c = new URLSearchParams(window.location.search).get('c')
     if (c && convos.some(cv => cv.id === c)) { setActiveId(c); window.history.replaceState(null, '', '/messages') }
   }, [convos])
+  // The open chat is also kept in the address (#c-<id>). On a phone the chat fills the screen, so it gets its own
+  // step in the history: the phone's Back button returns to the list instead of leaving the page. A reload stays in the chat.
+  const restored = useRef(false)
+  useEffect(() => {
+    if (loading || restored.current) return
+    restored.current = true
+    const id = chatInUrl()
+    if (!id || activeRef.current) return
+    if (convos.some(cv => cv.id === id)) setActiveId(id)
+    else window.history.replaceState(null, '', '/messages')
+  }, [loading, convos])
+  useEffect(() => {
+    if (!activeId || chatInUrl() === activeId) return
+    const url = `/messages#c-${activeId}`
+    if (onPhone() && !chatInUrl()) window.history.pushState({ fromList: true }, '', url)
+    else window.history.replaceState(window.history.state?.fromList ? { fromList: true } : null, '', url)
+  }, [activeId])
+  useEffect(() => {
+    const onPop = () => setActiveId(chatInUrl())
+    window.addEventListener('popstate', onPop)
+    return () => window.removeEventListener('popstate', onPop)
+  }, [])
+  const backToList = () => {
+    if (window.history.state?.fromList) window.history.back()
+    else { window.history.replaceState(null, '', '/messages'); setActiveId(null) }
+  }
+
   // Same thing when this page is already open: the bell calls it directly.
   useEffect(() => {
     const onOpen = (e: Event) => {
@@ -194,12 +315,22 @@ export default function MessagesPage() {
     if (!userId) return
     supabase.from('user_blocks').select('blocked_id').then(({ data }) => setBlocked(new Set((data || []).map((b: any) => b.blocked_id))))
   }, [userId])
-  // A draft belongs to one person: switching threads must never carry it over to somebody else.
+  // A draft belongs to one person: it waits in its own chat and never shows up in another one.
   useEffect(() => {
-    setConfirmBlock(false); setConfirmDel(null); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
-    setText(''); setImgFile(null); setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null })
-    if (taRef.current) taRef.current.style.height = 'auto'
-  }, [activeId])
+    setAsk(null); setOpenMsg(null); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
+    setFreshId(null); freshFor.current = null; goToFresh.current = false; setAway(false); setBelow(0)
+    setHasOlder(false); howMany.current = PAGE; keepPlace.current = null; lastSeenId.current = null
+    setText(drafts[`${userId}:${activeId}`] ?? '')
+    setImgFile(null); setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null })
+    if (activeId && !byTouch()) requestAnimationFrame(() => taRef.current?.focus({ preventScroll: true }))
+  }, [activeId])   // eslint-disable-line react-hooks/exhaustive-deps
+  // The box grows with the text.
+  useLayoutEffect(() => {
+    const ta = taRef.current
+    if (!ta) return
+    ta.style.height = 'auto'
+    ta.style.height = Math.min(ta.scrollHeight, 148) + 'px'
+  }, [text, activeId])
 
   useEffect(() => {
     if (!userId) return
@@ -217,14 +348,6 @@ export default function MessagesPage() {
     return () => { supabase.removeChannel(channel) }
   }, [userId, loadMessages, loadConvos])
 
-  // Escape closes the New-message modal (backdrop click already does).
-  useEffect(() => {
-    if (!showNew) return
-    const onKey = (e: KeyboardEvent) => { if (e.key === 'Escape') setShowNew(false) }
-    window.addEventListener('keydown', onKey)
-    return () => window.removeEventListener('keydown', onKey)
-  }, [showNew])
-
   // Everyone can message everyone. Staff come first, then students, each by name.
   const openNew = async () => {
     setSearchQ(''); setShowNew(true)
@@ -240,6 +363,8 @@ export default function MessagesPage() {
     setPeople(((all as any as Party[]) || []).filter(p => p.id !== userId).sort((a, b) => rank(a) - rank(b)))
   }
 
+  const closeNew = useCallback(() => setShowNew(false), [])
+
   const startConversation = async (person: Party) => {
     if (!userId) return
     const { id, error } = await openConversation(supabase, userId, person.id)
@@ -248,7 +373,6 @@ export default function MessagesPage() {
   }
 
   const toggleBlock = async (person: Party) => {
-    setConfirmBlock(false)
     const isBlocked = blocked.has(person.id)
     const { error } = isBlocked
       ? await supabase.from('user_blocks').delete().eq('blocked_id', person.id)
@@ -262,45 +386,66 @@ export default function MessagesPage() {
     toast.success(isBlocked ? `${person.full_name} is unblocked.` : `${person.full_name} is blocked. Neither of you can send messages here.`)
   }
 
-  const sendMessage = async () => {
-    const body = text.trim()
-    const convId = activeId, photo = imgFile
-    if ((!body && !photo) || !convId || !userId || sending) return
-    setSending(true)
-    try {
-      let imageUrl: string | null = null
-      if (photo) {
-        const ext = photo.name.split('.').pop()
-        const path = `messages/${userId}/${Date.now()}.${ext}`
-        const { error: upErr } = await supabase.storage.from('post-images').upload(path, photo)
-        if (upErr) throw upErr
-        const { data: pub } = supabase.storage.from('post-images').getPublicUrl(path)
-        imageUrl = pub.publicUrl
+  const deliver = (item: Outgoing) => {
+    item.state = 'sending'; setOutbox(o => [...o])
+    sendChain.current = sendChain.current.then(async () => {
+      try {
+        if (item.photo && !item.url) {
+          const ext = item.photo.name.split('.').pop()
+          const path = `messages/${userId}/${Date.now()}.${ext}`
+          const { error: upErr } = await supabase.storage.from('post-images').upload(path, item.photo)
+          if (upErr) throw upErr
+          item.url = supabase.storage.from('post-images').getPublicUrl(path).data.publicUrl
+        }
+        const { data, error } = await supabase.from('messages').insert({
+          conversation_id: item.conv, sender_id: userId, content: item.content, image_url: item.url,
+        }).select('*').single()
+        if (error) throw error
+        if (activeRef.current === item.conv) setMessages(prev => prev.some(m => m.id === (data as any).id) ? prev : [...prev, data as any])
+        dropOutgoing(item)
+      } catch (e: any) {
+        item.state = 'failed'; setOutbox(o => [...o])
+        if (!mounted.current) keepText(item)
+        complain(e?.code === '42501' ? CANT_MESSAGE : e?.code === 'P0001' ? e.message : 'Could not send the message.')
       }
-      const { error } = await supabase.from('messages').insert({
-        conversation_id: convId, sender_id: userId, content: body, image_url: imageUrl,
-      })
-      if (error) throw error
-      if (activeRef.current !== convId) return   // sent; the open thread is another one now
-      // Clear only what was sent: the next message may have been typed while a photo was uploading.
-      if (photo && imgRef.current === photo) pickImage(null)
-      if ((taRef.current?.value ?? '').trim() === body) {
-        setText('')
-        // The textarea grows imperatively (onInput sets style.height); clearing the value
-        // via state doesn't fire onInput, so snap it back to one row after sending.
-        if (taRef.current) taRef.current.style.height = 'auto'
-      }
-      await loadMessages(convId)
-    } catch (e: any) { toast.error(e?.code === '42501' ? CANT_MESSAGE : e?.code === 'P0001' ? e.message : 'Could not send the message.') }
-    finally { setSending(false) }
+    })
+  }
+  // Leaving the page with a message that was not sent: its words wait in the box for the next visit.
+  const keepText = (item: Outgoing) => { drafts[`${userId}:${item.conv}`] ||= item.content }
+  const outboxRef = useRef(outbox)
+  outboxRef.current = outbox
+  useEffect(() => {
+    mounted.current = true
+    return () => { mounted.current = false; outboxRef.current.filter(o => o.state === 'failed').forEach(keepText) }
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+  const dropOutgoing = (item: Outgoing) => {
+    setOutbox(o => o.filter(x => x !== item))
+    if (item.preview) URL.revokeObjectURL(item.preview)
   }
 
-  const pickImage = (file: File | null) => {
-    setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null })   // don't leak blobs
-    if (!file) { setImgFile(null); return }
-    if (!file.type.startsWith('image/')) { toast.error('Please choose an image.'); return }
-    if (file.size > 5 * 1024 * 1024) { toast.error('Image must be under 5 MB.'); return }
-    setImgFile(file); setImgPreview(URL.createObjectURL(file))
+  const sendMessage = () => {
+    const body = text.trim()
+    if ((!body && !imgFile) || !activeId || !userId) return
+    const item: Outgoing = {
+      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: body, photo: imgFile, preview: imgPreview, url: null,
+      before: new Set(messages.map(m => m.id)), at: Date.now(), state: 'sending',
+    }
+    setOutbox(o => [...o, item])
+    setText(''); delete drafts[`${userId}:${activeId}`]
+    setImgFile(null); setImgPreview(null)             // the preview now belongs to the message on its way
+    pinnedRef.current = true; setFreshId(null)
+    taRef.current?.focus()
+    deliver(item)
+  }
+
+  const pickImage = async (picked: File | null) => {
+    if (!picked) { setImgFile(null); setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return null }); return }
+    const forChat = activeRef.current
+    const file = await readyImage(picked)
+    if (typeof file === 'string') { complain(file); return }
+    if (activeRef.current !== forChat) return           // moved to another person while the photo was prepared
+    setImgFile(file)
+    setImgPreview(prev => { if (prev) URL.revokeObjectURL(prev); return URL.createObjectURL(file) })
   }
 
   const deleteMessage = async (m: Message) => {
@@ -310,9 +455,15 @@ export default function MessagesPage() {
     if (photo) void supabase.storage.from('post-images').remove([decodeURIComponent(photo)])
     if (activeId) loadMessages(activeId)
   }
+  const askDelete = (m: Message) => setAsk({ title: 'Delete this message?', text: 'It disappears for both of you. This cannot be undone.', yes: 'Delete', run: () => void deleteMessage(m) })
+  const copyMessage = async (m: Message) => {
+    setOpenMsg(null)
+    try { await navigator.clipboard.writeText(m.content); toast.success('Copied.') } catch { toast.error('Your browser did not allow copying.') }
+  }
 
   // Like / unlike a message (double-click or heart button)
   const toggleMessageLike = async (m: Message) => {
+    setOpenMsg(null)
     const newVal = m.liked_at ? null : new Date().toISOString()
     // optimistic update
     setMessages(prev => prev.map(x => x.id === m.id ? { ...x, liked_at: newVal } : x))
@@ -327,227 +478,271 @@ export default function MessagesPage() {
   const isOnline = (p: Party) => onlineIds.has(p.id) && !blocked.has(p.id)
   const activeConvo = convos.find(c => c.id === activeId)
 
-  if (authLoading || loading) {
+  // Messages on their way that are not in the list yet. The saved copy can arrive before our own answer does.
+  const waiting = (() => {
+    const taken = new Set<string>()
+    return outbox.filter(o => {
+      if (o.conv !== activeId) return false
+      const saved = messages.find(m => m.sender_id === userId && !taken.has(m.id) && !o.before.has(m.id)
+        && m.content === o.content && !!m.image_url === !!o.photo && new Date(m.created_at).getTime() > o.at - GROUP_MS)
+      if (saved) taken.add(saved.id)
+      return !saved
+    })
+  })()
+
+  const firstLoad = authLoading || loading
+  const showList = !activeConvo
+  const person = activeConvo ? other(activeConvo) : null
+  const iBlocked = !!person && blocked.has(person.id)
+  const shownConvos = listQ.trim() ? convos.filter(c => nameMatches(other(c).full_name, listQ)) : convos
+  const lastMine = [...messages].reverse().find(m => m.sender_id === userId)
+
+  // One block per day, so the date can stay at the top while its messages scroll by.
+  const days: { key: string; label: string; items: { m: Message; first: boolean; last: boolean }[] }[] = []
+  messages.forEach((m, i) => {
+    const key = new Date(m.created_at).toDateString()
+    if (days[days.length - 1]?.key !== key) days.push({ key, label: dayLabel(m.created_at), items: [] })
+    const near = (a?: Message, b?: Message) => !!a && !!b && a.sender_id === b.sender_id && b.id !== freshId
+      && new Date(a.created_at).toDateString() === new Date(b.created_at).toDateString()
+      && new Date(b.created_at).getTime() - new Date(a.created_at).getTime() < GROUP_MS
+    days[days.length - 1].items.push({ m, first: !near(messages[i - 1], m), last: !near(m, messages[i + 1]) })
+  })
+
+  const bubble = ({ m, first, last }: { m: Message; first: boolean; last: boolean }) => {
+    const mine = m.sender_id === userId
     return (
-      <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}>
-        <SiteNavView {...navProps} />
-        <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'center', height: '60vh', color: 'var(--t3)' }}>
-          <Loader2 size={20} className="animate-spin" />
+      <Fragment key={m.id}>
+        {m.id === freshId && <div ref={freshRef} className={css.fresh}>New</div>}
+        <div className={css.msg} data-mine={mine || undefined} data-first={first || undefined} data-last={last || undefined} data-liked={m.liked_at ? '' : undefined}>
+          <div className={css.bubbleRow}>
+            <div className={css.bubble} data-photo={m.image_url ? '' : undefined} data-emoji={!m.image_url && EMOJI_ONLY.test(m.content) ? '' : undefined}
+              title={new Date(m.created_at).toLocaleString('en-EG', { dateStyle: 'medium', timeStyle: 'short' })}
+              onDoubleClick={() => toggleMessageLike(m)}
+              onClick={e => { if (byTouch() && !(e.target as HTMLElement).closest('a, button')) setOpenMsg(o => o === m.id ? null : m.id) }}>
+              {m.image_url && (
+                <button type="button" className={css.photo} aria-label="Open the picture" onClick={() => setZoom(m.image_url!)} onDoubleClick={e => e.stopPropagation()}>
+                  <img src={m.image_url} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} />
+                </button>
+              )}
+              <span className="sr-only">{mine ? 'You' : person?.full_name}: </span>
+              {m.content && <p><RichLines text={m.content} color={mine ? '#fff' : undefined} /></p>}
+              {m.liked_at && <span className={css.heart} role="img" aria-label="Liked"><Heart size={12} fill="currentColor" /></span>}
+            </div>
+            <div className={css.tools}>
+              <button type="button" onClick={() => toggleMessageLike(m)} aria-label={m.liked_at ? 'Unlike' : 'Like'} title={m.liked_at ? 'Unlike' : 'Like'}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /></button>
+              {m.content && <button type="button" onClick={() => copyMessage(m)} aria-label="Copy" title="Copy"><Copy size={15} /></button>}
+              {mine && <button type="button" onClick={() => askDelete(m)} aria-label="Delete" title="Delete"><Trash2 size={15} /></button>}
+            </div>
+          </div>
+          {openMsg === m.id && (
+            <div className={css.acts}>
+              <button type="button" onClick={() => toggleMessageLike(m)}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /> {m.liked_at ? 'Unlike' : 'Like'}</button>
+              {m.content && <button type="button" onClick={() => copyMessage(m)}><Copy size={15} /> Copy</button>}
+              {mine && <button type="button" data-danger onClick={() => { setOpenMsg(null); askDelete(m) }}><Trash2 size={15} /> Delete</button>}
+            </div>
+          )}
+          {last && (
+            <div className={css.meta}>
+              {clockTime(m.created_at)}
+              {m.id === lastMine?.id && (m.read_at ? <b><CheckCheck size={14} /> Seen</b> : <><Check size={13} /> Sent</>)}
+            </div>
+          )}
         </div>
-      </div>
+      </Fragment>
     )
   }
 
-  const showList = !activeId
+  const personRow = (s: Party) => (
+    <button key={s.id} type="button" onClick={() => startConversation(s)} className={css.person}>
+      <Avatar name={s.full_name} url={s.avatar_url} size={42} online={isOnline(s)} />
+      <span>
+        <b>{s.full_name}</b>
+        <small>{s.role === 'student' && taMap[s.id]?.length
+          ? `TA · ${taMap[s.id].join(', ')}`
+          : roleLabel(s.role) + (taMap[s.id]?.length ? ` · ${taMap[s.id].join(', ')}` : '')}</small>
+      </span>
+    </button>
+  )
 
   return (
-    <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}>
+    <div className={css.page}>
       <SiteNavView {...navProps} />
-      <main style={{ maxWidth: 1000, margin: '0 auto', padding: '20px 16px 32px' }}>
-        <h1 style={{ fontSize: 22, fontWeight: 800, color: 'var(--t)', marginBottom: 14, letterSpacing: '-0.02em' }}>Messages</h1>
-
-        <div className="msg-shell" style={{
-          display: 'flex', height: 'calc(100dvh - 160px - var(--install-h, 0px))', minHeight: 420,
-          borderRadius: 16, overflow: 'hidden', border: '1px solid var(--br)', background: 'var(--s2)',
-        }}>
-          <aside className="msg-sidebar" data-hidden={!showList} style={{
-            width: 320, flexShrink: 0, borderRight: '1px solid var(--br)',
-            display: 'flex', flexDirection: 'column', minWidth: 0,
-          }}>
-            <div style={{ padding: '14px 16px', borderBottom: '1px solid var(--br)', display: 'flex', justifyContent: 'space-between', alignItems: 'center', flexShrink: 0 }}>
-              <span style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14 }}>Conversations</span>
+      <main className={css.main} data-chat={!showList}>
+        <div className={css.shell}>
+          <aside className={css.side} data-hidden={!showList} aria-label="Conversations">
+            <div className={css.sideHead}>
+              <h1>Messages</h1>
               <RoleGuide role={role || 'student'} />
-              {(
-                <button onClick={openNew} style={{
-                  display: 'flex', alignItems: 'center', gap: 5, padding: '6px 12px',
-                  borderRadius: 8, background: 'var(--accent)', color: 'white',
-                  border: 'none', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)',
-                }}><Plus size={14} /> New</button>
-              )}
+              <button type="button" onClick={openNew} className={css.new}><Plus size={17} /> New</button>
             </div>
-            <div style={{ overflowY: 'auto', flex: 1 }}>
-              {loadError ? (
-                <div style={{ padding: 30, textAlign: 'center', color: 'var(--t3)', fontSize: 13.5 }}>
-                  <p style={{ marginBottom: 12 }}>Couldn't load your conversations.</p>
-                  <button onClick={() => { setLoading(true); loadConvos() }} style={{ padding: '7px 14px', borderRadius: 9, background: 'var(--accent)', color: 'white', border: 'none', cursor: 'pointer', fontSize: 12.5, fontWeight: 700, fontFamily: 'var(--font)' }}>Try again</button>
+            {convos.length > 5 && (
+              <div className={css.search}>
+                <Search size={16} />
+                <input value={listQ} onChange={e => setListQ(e.target.value)} placeholder="Search" aria-label="Search your conversations" dir="auto" />
+              </div>
+            )}
+            <div className={css.list}>
+              {firstLoad ? [0, 1, 2, 3, 4, 5].map(i => (
+                <div key={i} className={css.row} style={{ cursor: 'default', background: 'none', opacity: 1 - i * 0.14 }}>
+                  <span className="skeleton" style={{ width: 48, height: 48, borderRadius: '50%', flexShrink: 0 }} />
+                  <span className={css.rowText}>
+                    <span className="skeleton" style={{ display: 'block', width: '55%', height: 12, borderRadius: 6, marginBottom: 9 }} />
+                    <span className="skeleton" style={{ display: 'block', width: '80%', height: 11, borderRadius: 6 }} />
+                  </span>
+                </div>
+              )) : loadError && convos.length === 0 ? (
+                <div className={css.empty}>
+                  <b>Could not load your chats</b>
+                  Check your connection and try again.
+                  <div><Button size="sm" onClick={() => { setLoading(true); loadConvos() }}>Try again</Button></div>
                 </div>
               ) : convos.length === 0 ? (
-                <div style={{ padding: 30, textAlign: 'center', color: 'var(--t3)', fontSize: 13.5 }}>
-                  <MessageSquare size={28} style={{ margin: '0 auto 10px', opacity: 0.5 }} />
-                  {'No conversations yet. Tap “New” to start a conversation.'}
+                <div className={css.empty}>
+                  <span className={css.emptyIcon}><MessageCircle size={27} /></span>
+                  <b>No messages yet</b>
+                  Write to any student, TA or doctor.
+                  <div><Button size="sm" onClick={openNew}>New message</Button></div>
                 </div>
-              ) : convos.map(c => {
+              ) : shownConvos.length === 0 ? (
+                <div className={css.empty}>Nobody with this name in your chats.</div>
+              ) : shownConvos.map(c => {
                 const p = other(c)
+                const unread = (c as any)._unread as number
                 return (
-                  <button key={c.id} onClick={() => setActiveId(c.id)} style={{
-                    display: 'flex', alignItems: 'center', gap: 12, width: '100%',
-                    padding: '12px 16px', background: activeId === c.id ? 'var(--s3)' : 'transparent',
-                    border: 'none', borderBottom: '1px solid var(--br)', cursor: 'pointer', textAlign: 'left',
-                  }}>
-                    <Avatar party={p} />
-                    <div style={{ minWidth: 0, flex: 1 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 6 }}>
-                        <div style={{ minWidth: 0, fontWeight: (c as any)._unread ? 800 : 600, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{p.full_name}</div>
-                        {isOnline(p) && <OnlineDot />}
-                        <span style={{ flex: 1 }} />
-                        <span style={{ flexShrink: 0, fontSize: 11, color: (c as any)._unread ? 'var(--accent)' : 'var(--t3)' }}>{relTime(c.updated_at)}</span>
-                      </div>
-                      <div style={{ fontSize: 12.5, color: (c as any)._unread ? 'var(--t)' : 'var(--t3)', fontWeight: (c as any)._unread ? 600 : 400, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>
-                        {c.last_message ? `${c.last_sender_id === userId ? 'You: ' : ''}${c.last_message}` : roleLabel(p.role)}
-                      </div>
-                    </div>
-                    {(c as any)._unread > 0 && (
-                      <span style={{
-                        minWidth: 20, height: 20, padding: '0 6px', borderRadius: 10,
-                        background: 'var(--accent)', color: 'white', fontSize: 11.5, fontWeight: 700,
-                        display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0,
-                      }}>{(c as any)._unread}</span>
-                    )}
+                  <button key={c.id} type="button" onClick={() => setActiveId(c.id)} className={css.row} aria-current={activeId === c.id} data-unread={unread > 0 || undefined}>
+                    <Avatar name={p.full_name} url={p.avatar_url} size={48} online={isOnline(p)} />
+                    <span className={css.rowText}>
+                      <span className={css.line}>
+                        <span className={css.name}>{p.full_name}</span>
+                        <span className={css.time}>{relTime(c.updated_at)}</span>
+                      </span>
+                      <span className={css.line}>
+                        <span className={css.preview}>
+                          {c.last_message ? <>{c.last_sender_id === userId && 'You: '}<bdi>{c.last_message}</bdi></> : roleLabel(p.role)}
+                        </span>
+                        {unread > 0 && <span className={css.badge} aria-label={`${unread} unread`}>{unread > 99 ? '99+' : unread}</span>}
+                      </span>
+                    </span>
                   </button>
                 )
               })}
             </div>
           </aside>
 
-          <section className="msg-thread" data-hidden={showList} style={{ flex: 1, display: 'flex', flexDirection: 'column', minWidth: 0 }}>
-            {!activeConvo ? (
-              <div style={{ flex: 1, display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--t3)', fontSize: 14, padding: 20, textAlign: 'center' }}>
-                Select a conversation to start chatting.
+          <section ref={threadRef} className={css.thread} data-hidden={showList} aria-label={person ? `Chat with ${person.full_name}` : undefined}>
+            {!activeConvo || !person ? (!firstLoad && (
+              <div className={css.empty}>
+                <span className={css.emptyIcon}><MessageCircle size={27} /></span>
+                <b>Pick a chat</b>
+                Choose somebody from the list, or write to someone new.
+                <div><Button variant="subtle" size="sm" onClick={openNew}>New message</Button></div>
               </div>
-            ) : (
+            )) : (
               <>
-                <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--br)', display: 'flex', alignItems: 'center', gap: 12, flexShrink: 0, background: 'var(--s2)' }}>
-                  <button onClick={() => setActiveId(null)} className="msg-back" style={{ background: 'none', border: 'none', color: 'var(--t2)', cursor: 'pointer', display: 'flex', alignItems: 'center' }}><ArrowLeft size={18} /></button>
-                  {/* clicking the person opens their profile */}
-                  <Link href={`/profile/${other(activeConvo).id}`} title="View profile" style={{ display: 'flex', alignItems: 'center', gap: 12, textDecoration: 'none', minWidth: 0 }}>
-                    <Avatar party={other(activeConvo)} size={36} />
-                    <div style={{ minWidth: 0 }}>
-                      <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 2 }}>
-                        <span style={{ minWidth: 0, fontWeight: 700, color: 'var(--t)', fontSize: 14, whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' }}>{other(activeConvo).full_name}</span>
-                        {isOnline(other(activeConvo)) && <OnlineDot />}
-                      </div>
-                      <div style={{ fontSize: 12, color: 'var(--t3)' }}>{roleLabel(other(activeConvo).role)}</div>
-                    </div>
-                  </Link>
-                  {(other(activeConvo).role === 'student' || blocked.has(other(activeConvo).id)) && (
-                    <span style={{ marginLeft: 'auto', display: 'flex', gap: 6, flexShrink: 0 }}>
-                      {confirmBlock && <button onClick={() => setConfirmBlock(false)} style={headBtn}>Cancel</button>}
-                      <button
-                        onClick={() => (confirmBlock || blocked.has(other(activeConvo).id)) ? toggleBlock(other(activeConvo)) : setConfirmBlock(true)}
-                        title={blocked.has(other(activeConvo).id) ? 'Unblock' : 'Block this person'}
-                        aria-label={blocked.has(other(activeConvo).id) ? 'Unblock' : 'Block this person'}
-                        style={{ ...headBtn, ...(confirmBlock ? { background: 'var(--accent-red, #ef4444)', color: 'white', border: '1px solid transparent' } : {}) }}
-                      ><Ban size={13} /> {blocked.has(other(activeConvo).id) ? 'Unblock' : confirmBlock ? 'Yes, block' : 'Block'}</button>
+                <header className={css.head}>
+                  <button type="button" onClick={backToList} aria-label="Back to your chats" className={`icon-btn ${css.back}`}><ArrowLeft size={21} /></button>
+                  <Link href={`/profile/${person.id}`} title="View profile" className={css.who}>
+                    <Avatar name={person.full_name} url={person.avatar_url} size={42} online={isOnline(person)} />
+                    <span>
+                      <b>{person.full_name}</b>
+                      <small>{isOnline(person) && <><i>Online</i> · </>}{roleLabel(person.role)}</small>
                     </span>
-                  )}
-                </div>
+                  </Link>
+                  <Dropdown trigger={<MoreHorizontal size={20} />} triggerClassName="icon-btn" ariaLabel="Chat options" items={[
+                    { label: 'View profile', icon: <UserRound size={16} />, onClick: () => router.push(`/profile/${person.id}`) },
+                    ...(iBlocked ? [{ label: 'Unblock', icon: <Ban size={16} />, onClick: () => void toggleBlock(person) }]
+                      : person.role === 'student' ? [{ label: 'Block', icon: <Ban size={16} />, danger: true, onClick: () => setAsk({
+                          title: `Block ${person.full_name}?`, text: 'Neither of you can send messages here until you unblock them.', yes: 'Block', run: () => void toggleBlock(person) }) }] : []),
+                  ]} />
+                </header>
 
-                <div ref={scrollRef}
-                  onScroll={e => { const el = e.currentTarget; pinnedRef.current = el.scrollHeight - el.scrollTop - el.clientHeight < 80 }}
-                  style={{ flex: 1, overflowY: 'auto', padding: '18px 16px', display: 'flex', flexDirection: 'column', background: 'var(--bg)' }}>
-                  {threadLoading ? (
-                    <div style={{ margin: 'auto', color: 'var(--t3)' }}><Loader2 size={18} className="animate-spin" /></div>
-                  ) : messages.length === 0 && threadFailed ? (
-                    <div style={{ margin: 'auto', color: 'var(--t3)', fontSize: 13.5 }}>
-                      Could not load the messages.{' '}
-                      <button onClick={() => { setThreadLoading(true); if (activeId) void loadMessages(activeId) }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
-                    </div>
-                  ) : messages.length === 0 ? (
-                    <div style={{ margin: 'auto', color: 'var(--t3)', fontSize: 13.5 }}>No messages yet. Say hello 👋</div>
-                  ) : messages.map((m, i) => {
-                    const mine = m.sender_id === userId
-                    const showDay = i === 0 || new Date(messages[i - 1].created_at).toDateString() !== new Date(m.created_at).toDateString()
-                    return (
-                      <div key={m.id}>
-                        {showDay && (
-                          <div style={{ textAlign: 'center', margin: '10px 0 8px' }}>
-                            <span style={{ padding: '3px 12px', borderRadius: 20, background: 'var(--s2)', border: '1px solid var(--br)', fontSize: 11, color: 'var(--t3)' }}>{dayLabel(m.created_at)}</span>
-                          </div>
-                        )}
-                        <div style={{ display: 'flex', justifyContent: mine ? 'flex-end' : 'flex-start', alignItems: 'center', gap: 6, marginBottom: 8 }}>
-                          {mine && (confirmDel === m.id ? (
-                            <span style={{ display: 'flex', gap: 4, flexShrink: 0 }}>
-                              <button onClick={() => { deleteMessage(m); setConfirmDel(null) }} style={{ background: 'var(--accent-red, #ef4444)', border: 'none', color: 'white', borderRadius: 7, fontSize: 10.5, fontWeight: 700, padding: '3px 8px', cursor: 'pointer' }}>Delete</button>
-                              <button onClick={() => setConfirmDel(null)} title="Cancel" style={{ background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t3)', borderRadius: 7, fontSize: 11, padding: '3px 6px', cursor: 'pointer' }}>✕</button>
-                            </span>
-                          ) : (
-                            <button onClick={() => setConfirmDel(m.id)} title="Delete" className="msg-del" style={{ background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', padding: 4, display: 'flex', flexShrink: 0 }}><Trash2 size={13} /></button>
-                          ))}
-                          <div
-                            onDoubleClick={() => toggleMessageLike(m)}
-                            title="Double-click to like"
-                            style={{
-                            position: 'relative',
-                            maxWidth: '72%', padding: m.image_url ? 4 : '9px 14px 7px', borderRadius: 18,
-                            background: mine ? 'var(--accent)' : 'var(--s3)', color: mine ? 'white' : 'var(--t)',
-                            fontSize: 14.5, lineHeight: 1.45, whiteSpace: 'pre-wrap', wordBreak: 'break-word',
-                            borderBottomRightRadius: mine ? 5 : 18, borderBottomLeftRadius: mine ? 18 : 5,
-                            cursor: 'pointer',
-                            marginBottom: m.liked_at ? 8 : 0,
-                          }}>
-                            {m.image_url && (
-                              <img src={m.image_url} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} style={{ maxWidth: '100%', maxHeight: 280, borderRadius: 14, display: 'block', marginBottom: m.content ? 6 : 0 }} />
-                            )}
-                            {m.content && <span style={{ padding: m.image_url ? '0 8px' : 0, display: 'block' }}>{m.content}</span>}
-                            <span style={{ display: 'block', fontSize: 10, opacity: 0.6, marginTop: 3, textAlign: mine ? 'right' : 'left', padding: m.image_url ? '0 8px' : 0 }}>{clockTime(m.created_at)}</span>
-                            {m.liked_at && (
-                              <div style={{
-                                position: 'absolute', bottom: -10, [mine ? 'left' : 'right']: 8,
-                                background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 12,
-                                padding: '1px 5px', display: 'flex', alignItems: 'center',
-                              }}>
-                                <Heart size={11} fill="var(--accent-red)" color="var(--accent-red)" />
-                              </div>
-                            )}
+                <div className={css.scrollWrap}>
+                  <div ref={scrollRef} className={css.scroll} role="log" aria-label={`Messages with ${person.full_name}`} tabIndex={0}
+                    onScroll={e => {
+                      const el = e.currentTarget, gap = el.scrollHeight - el.scrollTop - el.clientHeight
+                      // Only moving up lets go of the newest message: a picture that has just loaded also makes a gap.
+                      if (gap < 80) pinnedRef.current = true
+                      else if (el.scrollTop < lastTop.current - 2) pinnedRef.current = false
+                      lastTop.current = el.scrollTop
+                      setAway(gap > 260 && !pinnedRef.current)
+                      if (gap < 80) setBelow(0)
+                    }}>
+                    {threadLoading ? (
+                      <div className={css.empty} role="status" aria-label="Loading"><Loader2 size={22} className="animate-spin" style={{ margin: '0 auto' }} /></div>
+                    ) : messages.length === 0 && threadFailed ? (
+                      <div className={css.empty}>
+                        <b>Could not load the messages</b>
+                        Check your connection and try again.
+                        <div><Button size="sm" onClick={() => { setThreadLoading(true); if (activeId) void loadMessages(activeId) }}>Try again</Button></div>
+                      </div>
+                    ) : messages.length === 0 && waiting.length === 0 ? (
+                      <div className={css.empty}><b>Say hello 👋</b>This is the start of your chat with <bdi>{person.full_name}</bdi>.</div>
+                    ) : <>{hasOlder && <button type="button" className={`btn-subtle btn-sm ${css.older}`} onClick={showOlder}>Show earlier messages</button>}{days.map(d => (
+                      <div key={d.key} className={css.day}>
+                        <div className={css.dayPill}><span>{d.label}</span></div>
+                        {d.items.map(bubble)}
+                      </div>
+                    ))}</>}
+                    {!threadLoading && waiting.map(o => (
+                      <div key={o.key} className={css.msg} data-mine data-first data-last>
+                        <div className={css.bubbleRow}>
+                          <div className={css.bubble} data-state={o.state} data-photo={o.preview ? '' : undefined} data-emoji={!o.preview && EMOJI_ONLY.test(o.content) ? '' : undefined}>
+                            {o.preview && <span className={css.photo}><img src={o.preview} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} /></span>}
+                            {o.content && <p><RichLines text={o.content} color="#fff" /></p>}
                           </div>
                         </div>
+                        {o.state === 'failed'
+                          ? <div className={css.meta}><button type="button" className={css.failed} onClick={() => deliver(o)}>Not sent. Try again</button><button type="button" className={css.failed} style={{ color: 'var(--t2)' }} onClick={() => dropOutgoing(o)}>Remove</button></div>
+                          : <div className={css.meta}>Sending…</div>}
                       </div>
-                    )
-                  })}
-                  {(() => {
-                    // "Seen" under the last message I sent, once the other party has read it (Teams/iMessage style).
-                    const lastMine = [...messages].reverse().find(m => m.sender_id === userId)
-                    if (lastMine && lastMine.read_at) return (
-                      <div style={{ alignSelf: 'flex-end', display: 'flex', alignItems: 'center', gap: 3, fontSize: 11, fontWeight: 600, color: '#4a9eff', marginTop: 3, marginRight: 2 }}>
-                        <CheckCheck size={13} /> Seen
-                      </div>
-                    )
-                    return null
-                  })()}
+                    ))}
+                  </div>
+                  {(away || below > 0) && (
+                    <button type="button" className={css.jump} onClick={() => { pinnedRef.current = true; setBelow(0); scrollToBottom(true) }}
+                      aria-label={below ? `${below} new messages. Go to the newest` : 'Go to the newest message'}>
+                      {below > 0 && <span>{below} new</span>}<ArrowDown size={18} />
+                    </button>
+                  )}
                 </div>
 
-                {blocked.has(other(activeConvo).id) ? (
-                  <div style={{ borderTop: '1px solid var(--br)', flexShrink: 0, background: 'var(--s2)', padding: '16px', textAlign: 'center', color: 'var(--t3)', fontSize: 13 }}>
-                    You blocked this person. Unblock them to send a message.
+                {iBlocked ? (
+                  <div className={css.blocked}>
+                    You blocked this person.
+                    <Button variant="subtle" size="sm" onClick={() => void toggleBlock(person)}>Unblock</Button>
                   </div>
                 ) : (
-                <div style={{ borderTop: '1px solid var(--br)', flexShrink: 0, background: 'var(--s2)' }}>
-                  {imgPreview && (
-                    <div style={{ position: 'relative', display: 'inline-block', margin: '12px 0 0 16px' }}>
-                      <img src={imgPreview} alt="" style={{ maxHeight: 120, borderRadius: 10, border: '1px solid var(--br)' }} />
-                      <button onClick={() => pickImage(null)} style={{ position: 'absolute', top: 4, right: 4, width: 24, height: 24, borderRadius: 7, background: 'rgba(0,0,0,0.6)', border: 'none', color: 'white', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={14} /></button>
+                  <div className={css.foot}>
+                    <div className={css.box}>
+                      {imgPreview && (
+                        <div className={css.picked}>
+                          <img src={imgPreview} alt="The picture you picked" />
+                          <button type="button" onClick={() => pickImage(null)} aria-label="Remove the picture"><X size={16} /></button>
+                        </div>
+                      )}
+                      <div className={css.boxRow}>
+                        <label className={css.tool} title="Send a picture">
+                          <ImageIcon size={20} />
+                          <input type="file" accept="image/*" aria-label="Send a picture" className="sr-only" onChange={e => { pickImage(e.target.files?.[0] || null); e.currentTarget.value = '' }} />
+                        </label>
+                        <textarea
+                          ref={taRef}
+                          value={text}
+                          onChange={e => { setText(e.target.value); drafts[`${userId}:${activeId}`] = e.target.value }}
+                          onKeyDown={e => {
+                            // On a phone the Enter key makes a new line, as in every chat app; the round button sends.
+                            if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !byTouch()) { e.preventDefault(); sendMessage() }
+                          }}
+                          onPaste={e => { const f = Array.from(e.clipboardData.files).find(x => x.type.startsWith('image/')); if (f) { e.preventDefault(); pickImage(f) } }}
+                          placeholder="Message"
+                          aria-label={`Message to ${person.full_name}`}
+                          maxLength={4000}
+                          dir="auto"
+                          rows={1}
+                        />
+                        <button type="button" onMouseDown={e => e.preventDefault() /* the keyboard stays open */} onClick={sendMessage} disabled={!text.trim() && !imgFile} aria-label="Send" className={css.send}><ArrowUp size={20} strokeWidth={2.4} /></button>
+                      </div>
                     </div>
-                  )}
-                  <div style={{ padding: '12px 16px', display: 'flex', gap: 10, alignItems: 'flex-end' }}>
-                    <label style={{ width: 40, height: 40, borderRadius: '50%', flexShrink: 0, cursor: 'pointer', background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', display: 'flex', alignItems: 'center', justifyContent: 'center' }} title="Send image">
-                      <ImageIcon size={17} />
-                      <input type="file" accept="image/*" onChange={e => { pickImage(e.target.files?.[0] || null); e.currentTarget.value = '' }} style={{ display: 'none' }} />
-                    </label>
-                    <textarea
-                      ref={taRef}
-                      value={text}
-                      onChange={e => setText(e.target.value)}
-                      onKeyDown={e => { if (e.key === 'Enter' && !e.shiftKey) { e.preventDefault(); sendMessage() } }}
-                      onInput={e => { const t = e.currentTarget; t.style.height = 'auto'; t.style.height = Math.min(t.scrollHeight, 120) + 'px' }}
-                      placeholder="Type a message..."
-                      maxLength={4000}
-                      dir="auto"
-                      rows={1}
-                      style={{ flex: 1, minWidth: 0, background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 18, padding: '10px 16px', color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)', outline: 'none', resize: 'none', maxHeight: 120, overflowY: 'auto', lineHeight: 1.4, boxSizing: 'border-box' }}
-                    />
-                    <button onClick={sendMessage} disabled={(!text.trim() && !imgFile) || sending} style={{ width: 42, height: 42, borderRadius: '50%', flexShrink: 0, border: 'none', background: (text.trim() || imgFile) ? 'var(--accent)' : 'var(--s3)', color: (text.trim() || imgFile) ? 'white' : 'var(--t3)', cursor: (text.trim() || imgFile) ? 'pointer' : 'not-allowed', display: 'flex', alignItems: 'center', justifyContent: 'center' }}>{sending ? <Loader2 size={17} className="animate-spin" /> : <Send size={17} />}</button>
                   </div>
-                </div>
                 )}
               </>
             )}
@@ -555,66 +750,26 @@ export default function MessagesPage() {
         </div>
       </main>
 
-      {showNew && (
-        <div onClick={() => setShowNew(false)} style={{ position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 50, display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}>
-          <div onClick={e => e.stopPropagation()} style={{ width: 'min(420px,100%)', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18, padding: 22, maxHeight: '70vh', overflowY: 'auto' }}>
-            <h2 style={{ fontSize: 17, fontWeight: 800, color: 'var(--t)', marginBottom: 4 }}>New message</h2>
-            <p style={{ fontSize: 13, color: 'var(--t3)', marginBottom: 12 }}>
-              Message anyone on AIU Vanguard — students, course TAs and staff.
-            </p>
-            <input
-              value={searchQ}
-              onChange={e => setSearchQ(e.target.value)}
-              placeholder="Search by name..."
-              autoFocus
-              style={{
-                width: '100%', boxSizing: 'border-box', marginBottom: 12,
-                background: 'var(--s3)', border: '1px solid var(--br)',
-                borderRadius: 10, padding: '10px 14px', color: 'var(--t)',
-                fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none',
-              }}
-            />
-            {(() => {
-              if (!people) return <div style={{ display: 'flex', justifyContent: 'center', padding: 24, color: 'var(--t3)' }}><Loader2 size={18} className="animate-spin" /></div>
-              const q = searchQ.trim().toLowerCase()
-              const shown = people.filter(p => (p.full_name || '').toLowerCase().includes(q))
-              if (shown.length === 0) return <p style={{ color: 'var(--t3)', fontSize: 13, textAlign: 'center', padding: '10px 0' }}>No one found.</p>
-              return shown.map(s => (
-              <button key={s.id} onClick={() => startConversation(s)} style={{ display: 'flex', alignItems: 'center', gap: 12, width: '100%', padding: '12px', borderRadius: 12, background: 'var(--s3)', border: '1px solid var(--br)', cursor: 'pointer', marginBottom: 8, textAlign: 'left' }}>
-                <Avatar party={s} size={40} />
-                <div style={{ minWidth: 0 }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 8, paddingRight: 2 }}>
-                    <span style={{ minWidth: 0, fontWeight: 600, color: 'var(--t)', fontSize: 14, overflow: 'hidden', textOverflow: 'ellipsis' }}>{s.full_name}</span>
-                    {isOnline(s) && <OnlineDot />}
-                  </div>
-                  <div style={{ fontSize: 12, color: 'var(--t3)' }}>
-                    {s.role === 'student' && taMap[s.id]?.length
-                      ? `TA — ${taMap[s.id].join(', ')}`
-                      : roleLabel(s.role) + (taMap[s.id]?.length ? ` · ${taMap[s.id].join(', ')}` : '')}
-                  </div>
-                </div>
-              </button>
-              ))
-            })()}
-          </div>
-        </div>
-      )}
+      {showNew && (() => {
+        const shown = (people || []).filter(p => nameMatches(p.full_name, searchQ))
+        const staff = shown.filter(p => p.role !== 'student' || taMap[p.id]), students = shown.filter(p => p.role === 'student' && !taMap[p.id])
+        return (
+          <Modal title="New message" onClose={closeNew} size="sm">
+            <input className="input" data-autofocus value={searchQ} onChange={e => setSearchQ(e.target.value)} placeholder="Search by name" aria-label="Search by name" dir="auto" />
+            <div className={css.people}>
+              {!people ? <div className={css.empty} role="status" aria-label="Loading"><Loader2 size={20} className="animate-spin" style={{ margin: '0 auto' }} /></div>
+                : shown.length === 0 ? <div className={css.empty}>Nobody with this name.</div>
+                : <>
+                    {staff.length > 0 && <><h3>Doctors, TAs and staff</h3>{staff.map(personRow)}</>}
+                    {students.length > 0 && <><h3>Students</h3>{students.map(personRow)}</>}
+                  </>}
+            </div>
+          </Modal>
+        )
+      })()}
 
-      <style jsx>{`
-        .msg-del { opacity: 0.4; transition: opacity 0.15s; }
-        .msg-del:hover { opacity: 1; }
-        @media (min-width: 768px) {
-          .msg-sidebar[data-hidden="true"], .msg-thread[data-hidden="true"] { display: flex !important; }
-          .msg-back { display: none !important; }
-        }
-        @media (max-width: 767px) {
-          .msg-sidebar { width: 100% !important; border-right: none !important; }
-          .msg-sidebar[data-hidden="true"] { display: none !important; }
-          .msg-thread[data-hidden="true"] { display: none !important; }
-        }
-      `}</style>
+      {zoom && <Lightbox src={zoom} onClose={() => setZoom(null)} />}
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   )
 }
-
-const headBtn: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 5, padding: '6px 10px', borderRadius: 8, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 12, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }

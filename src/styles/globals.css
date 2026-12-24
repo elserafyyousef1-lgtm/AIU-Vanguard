@@ -59,15 +59,17 @@
   --br2: rgba(244,243,246,0.14);
   --accent-br: rgba(224,38,75,0.35);
   --t: #f4f3f6;           /* bone */
-  --t2: #9a9aa8;          /* ash */
-  --t3: #5c5c6b;          /* smoke */
+  --t2: #b0b0bd;          /* ash — 8.3:1 on a card */
+  --t3: #8b8b9a;          /* smoke — 5.3:1 on a card; the old #5c5c6b was 2.7:1 and tired the eyes */
   --faint: #33333e;       /* disabled (from reference) */
   --accent: #e0264b;      /* crimson */
   --accent-2: #ff3355;    /* crimson-bright */
+  --accent-text: #ff4d6d; /* the same crimson, light enough to read as words and links on dark (5.3:1) */
+  --mine: #b32041;        /* my own chat bubble: our crimson, one step calmer so a long chat does not tire the eyes */
   --accent-green: #3dd68c;
   --accent-yellow: #f59e0b;
   --accent-red: #ef4444;
-  --nav-bg: rgba(8,8,10,0.7);
+  --nav-bg: rgba(8,8,10,0.86);
 }
 
 /* LIGHT THEME — crimson accent on light surfaces (brand-consistent) */
@@ -82,10 +84,12 @@
   --accent-br: rgba(224,38,75,0.3);
   --t: #0d0d11;
   --t2: #54545f;
-  --t3: #8a8a96;
+  --t3: #666672;
   --faint: #c4c4cc;       /* disabled (light) */
   --accent: #d11f43;
   --accent-2: #e0264b;
+  --accent-text: #c01a3c;
+  --mine: #b81f42;
   --accent-green: #059669;
   --accent-yellow: #d97706;
   --accent-red: #dc2626;
@@ -124,18 +128,15 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
 /* ── Buttons ── */
 .btn-primary, .btn-ghost { font-family: var(--font-display); font-weight: 600; display: inline-flex; align-items: center;
   justify-content: center; gap: 9px; border-radius: var(--r-sm); white-space: nowrap; position: relative; overflow: hidden;
-  cursor: pointer; border: none; transition: transform .22s var(--ease), box-shadow .22s var(--ease), background .22s, border-color .22s; }
+  cursor: pointer; border: none; transition: transform .22s var(--ease), box-shadow .22s var(--ease), background .22s, border-color .22s, filter .16s, scale .16s; }
 .btn-primary { font-size: 14px; color: #fff; padding: 13px 24px;
-  background: linear-gradient(180deg, var(--crimson-bright), var(--crimson));
-  box-shadow: inset 0 1px 0 rgba(255,255,255,.25), var(--shadow-crimson); }
-.btn-primary:hover { transform: translateY(-2px); box-shadow: inset 0 1px 0 rgba(255,255,255,.25), 0 16px 48px var(--crimson-glow); }
+  background: linear-gradient(180deg, #ea2f52, #cf1f43);
+  box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 6px 20px rgba(224,38,75,.24); }
 .btn-primary::after { content: ''; position: absolute; top: 0; left: -130%; width: 60%; height: 100%;
   background: linear-gradient(100deg, transparent, rgba(255,255,255,.28), transparent); transform: skewX(-18deg); }
-.btn-primary:hover::after { animation: btnSweep .85s var(--ease); }
 @keyframes btnSweep { to { left: 130%; } }
 .btn-ghost { font-size: 14px; color: var(--bone); padding: 12px 22px; border: 1px solid var(--hair-bright);
   background: var(--glass); backdrop-filter: blur(10px); }
-.btn-ghost:hover { transform: translateY(-2px); border-color: var(--crimson-line); }
 .btn-lg { padding: 16px 30px; font-size: 15px; }
 
 /* ── Glass card + spotlight (set --mx/--my via JS for the hover spotlight) ── */
@@ -152,13 +153,13 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
 .glass > * { position: relative; z-index: 1; }
 
 /* ── Section kicker / title ── */
-.sec-kicker { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 10px;
-  letter-spacing: .26em; text-transform: uppercase; color: var(--crimson-bright); margin-bottom: 16px; }
+.sec-kicker { display: inline-flex; align-items: center; gap: 10px; font-family: var(--font-mono); font-size: 11px;
+  letter-spacing: .2em; text-transform: uppercase; color: var(--crimson-bright); margin-bottom: 16px; }
 .sec-kicker::before { content: ''; width: 24px; height: 1px; background: linear-gradient(90deg, var(--crimson), transparent); }
 .sec-title { font-family: var(--font-display); font-weight: 700; font-size: clamp(28px, 3.8vw, 46px); letter-spacing: -.028em; line-height: 1.06; }
 
 /* ── Pills (role badges) ── */
-.pill { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .1em; text-transform: uppercase; font-weight: 500;
+.pill { font-family: var(--font-mono); font-size: 11px; letter-spacing: .04em; text-transform: uppercase; font-weight: 500;
   padding: 4px 10px; border-radius: 6px; display: inline-flex; align-items: center; gap: 5px; }
 .pill-owner { color: #FFB547; background: rgba(255,181,71,.12); box-shadow: inset 0 0 0 1px rgba(255,181,71,.25); }
 .pill-admin { color: #B58CF6; background: rgba(181,140,246,.12); box-shadow: inset 0 0 0 1px rgba(181,140,246,.25); }
@@ -168,13 +169,28 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
 /* ── Button: extra variants + sizes (compose with .btn-primary / .btn-ghost) ── */
 .btn-subtle, .btn-danger { font-family: var(--font-display); font-weight: 600; display: inline-flex; align-items: center;
   justify-content: center; gap: 9px; border-radius: var(--r-sm); cursor: pointer; white-space: nowrap; font-size: 14px;
-  padding: 12px 20px; position: relative; transition: transform .22s var(--ease), background .22s, border-color .22s, box-shadow .22s; }
-.btn-subtle { color: var(--t); background: var(--s2); border: 1px solid var(--br); }
-.btn-subtle:hover { background: var(--s3); border-color: var(--br2); }
-.btn-danger { color: #fff; background: linear-gradient(180deg, #f25563, #ef4444); border: none; box-shadow: 0 8px 24px rgba(239,68,68,.22); }
-.btn-danger:hover { transform: translateY(-2px); box-shadow: 0 12px 32px rgba(239,68,68,.3); }
-.btn-sm { padding: 8px 14px; font-size: 13px; }
+  padding: 12px 20px; position: relative; transition: transform .22s var(--ease), background .22s, border-color .22s, box-shadow .22s, filter .16s, scale .16s; }
+.btn-subtle { color: var(--t); background: var(--s3); border: 1px solid var(--br2); }
+.btn-danger { color: #fff; background: linear-gradient(180deg, #dc3545, #c92a3a); border: none; box-shadow: 0 8px 24px rgba(220,38,38,.2); }
+.btn-sm { padding: 8px 14px; font-size: 13px; min-height: 38px; }
+.btn-sm.btn-primary, .btn-sm.btn-danger { box-shadow: inset 0 1px 0 rgba(255,255,255,.16); }
+.btn-sm.btn-primary::after { content: none; }
+.btn-sm.btn-ghost { backdrop-filter: none; }
+/* Hover belongs to a mouse: on a phone the button would stay lifted after the tap. */
+@media (hover: hover) {
+  .btn-primary:hover { transform: translateY(-1px); filter: brightness(1.06); box-shadow: inset 0 1px 0 rgba(255,255,255,.2), 0 10px 30px rgba(224,38,75,.32); }
+  .btn-primary:hover::after { animation: btnSweep .85s var(--ease); }
+  .btn-ghost:not(:disabled):hover { transform: translateY(-1px); border-color: var(--crimson-line); }
+  .btn-subtle:not(:disabled):hover { background: var(--s4); border-color: rgba(244,243,246,.2); filter: none; }
+  .btn-danger:not(:disabled):hover { transform: translateY(-1px); box-shadow: 0 10px 28px rgba(220,38,38,.28); }
+}
 .btn-icon { padding: 0; width: 38px; height: 38px; }
+/* A choice among several (filters, suggestions). The chosen one says so with aria-pressed="true". */
+.chip { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 38px; padding: 7px 15px; border-radius: 999px; background: var(--s3); border: 1px solid var(--br2);
+  color: var(--t2); font: 500 13px var(--font); cursor: pointer; text-decoration: none; white-space: nowrap; }
+.chip[aria-pressed="true"], .chip[aria-current] { background: rgba(224,38,75,.16); border-color: rgba(224,38,75,.6); color: var(--t); font-weight: 600; }
+/* A button that is only words. */
+.btn-link { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 8px 6px; border: none; background: none; color: var(--accent-text); font: 600 13.5px var(--font); cursor: pointer; }
 .btn-primary:disabled, .btn-ghost:disabled, .btn-subtle:disabled, .btn-danger:disabled { opacity: .5; cursor: not-allowed; transform: none !important; box-shadow: none; }
 
 /* ── Glass: non-lifting variant for content cards ── */
@@ -192,9 +208,9 @@ h1, h2, h3 { font-family: var(--font-display); letter-spacing: -0.02em; }
 textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 
 /* ── Skeleton shimmer ── */
-.skeleton { position: relative; overflow: hidden; background: var(--s2); border-radius: var(--r-sm); }
+.skeleton { position: relative; overflow: hidden; background: rgba(244,243,246,.075); border-radius: var(--r-sm); }
 .skeleton::after { content: ''; position: absolute; inset: 0; transform: translateX(-100%);
-  background: linear-gradient(90deg, transparent, rgba(244,243,246,.07), transparent); animation: shimmer 1.4s infinite; }
+  background: linear-gradient(90deg, transparent, rgba(244,243,246,.09), transparent); animation: shimmer 1.4s infinite; }
 @keyframes shimmer { 100% { transform: translateX(100%); } }
 @media (prefers-reduced-motion: reduce) { .skeleton::after { animation: none; } }
 
@@ -203,7 +219,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 
 /* ── Table ── */
 .v-table { width: 100%; border-collapse: collapse; }
-.v-table th { font-family: var(--font-mono); font-size: 9.5px; letter-spacing: .12em; text-transform: uppercase;
+.v-table th { font-family: var(--font-mono); font-size: 11px; letter-spacing: .06em; text-transform: uppercase;
   color: var(--t3); font-weight: 500; padding: 12px 18px; border-bottom: 1px solid var(--br); white-space: nowrap; text-align: left; }
 .v-table td { padding: 14px 18px; border-bottom: 1px solid var(--br); color: var(--t); white-space: nowrap; font-size: 13.5px; }
 .v-table tbody tr { transition: background .15s; }
@@ -251,7 +267,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 .side-link:hover { background: var(--s3); color: var(--t); }
 .side-link.on { background: var(--crimson-dim); color: var(--crimson-bright); box-shadow: inset 2px 0 0 var(--crimson); }
 .side-link .ic { flex-shrink: 0; display: flex; }
-.side-section { font-family: var(--font-mono); font-size: 9px; letter-spacing: .16em; text-transform: uppercase;
+.side-section { font-family: var(--font-mono); font-size: 11px; letter-spacing: .1em; text-transform: uppercase;
   color: var(--t3); padding: 0 13px; margin: 16px 0 6px; }
 /* display lives in CSS (not inline) so the rail media query can hide these */
 .side-brand-text { display: flex; flex-direction: column; line-height: 1.08; }
@@ -338,9 +354,13 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 .sitenav-ham { display: none; width: 38px; height: 38px; border-radius: var(--r-sm); background: var(--s2);
   border: 1px solid var(--br); color: var(--t2); align-items: center; justify-content: center;
   cursor: pointer; flex-shrink: 0; }
+.sitenav-auth { display: flex; gap: 8px; }
+/* Phones: both buttons and the menu do not fit. "Sign in" is in the menu, and "Get started" opens the same page. */
+@media (max-width: 479px) { .sitenav-auth > :first-child { display: none; } }
+@media (max-width: 359px) { .sitenav-auth { display: none; } }
 /* Tablet + mobile (<1024): collapse inline links + secondary utils into the hamburger drawer */
 @media (max-width: 1023px) {
-  .sitenav-links, .sitenav-search, .sitenav-online, .sitenav-avatar-btn, .sitenav-auth-desktop { display: none; }
+  .sitenav-links, .sitenav-search, .sitenav-online, .sitenav-avatar-btn { display: none; }
   .sitenav-ham { display: flex; }
 }
 
@@ -421,18 +441,81 @@ body {
 /* Scrollbar */
 ::-webkit-scrollbar { width: 6px; height: 6px; }
 ::-webkit-scrollbar-track { background: transparent; }
-::-webkit-scrollbar-thumb { background: var(--s4); border-radius: 3px; }
-::-webkit-scrollbar-thumb:hover { background: var(--t3); }
+::-webkit-scrollbar-thumb { background: rgba(244,243,246,.16); border-radius: 3px; }
+::-webkit-scrollbar-thumb:hover { background: rgba(244,243,246,.32); }
 
 /* Selection */
 ::selection { background: rgba(224,38,75,0.3); color: #fff; }
 
 /* Focus visible */
 :focus-visible {
-  outline: 2px solid var(--accent);
+  outline: 2px solid var(--accent-2);
   outline-offset: 2px;
-  border-radius: 4px;
 }
+
+/* ═══════════════════════════════════════════════════════════
+   ONE FEEL FOR EVERY BUTTON AND FIELD
+   Every raw <button> on the site answers the hand the same way: a little lighter under the pointer, a small
+   press, clearly off when it is off. :where() has no weight, so a page's own class or inline style still wins.
+   `scale` is its own property on purpose: it adds to a button's own `transform` instead of replacing it.
+═══════════════════════════════════════════════════════════ */
+:where(button, summary, .tap, [role="button"], label:has(> input[type="file"])) {
+  -webkit-tap-highlight-color: transparent; touch-action: manipulation;
+  transition: background-color .16s, border-color .16s, color .16s, box-shadow .16s, filter .16s, opacity .16s, scale .16s var(--ease-premium);
+}
+@media (hover: hover) {
+  :where(button:not(:disabled), .tap, label:has(> input[type="file"])):where(:hover) { filter: brightness(1.12); }
+}
+:where(button:not(:disabled), .tap, .btn-primary, .btn-ghost, .btn-subtle, .btn-danger, label:has(> input[type="file"])):where(:active) { scale: .975; filter: brightness(.94); }
+button:disabled { cursor: not-allowed; }
+:where(button:disabled) { opacity: .55; }
+.spider-btn, .spider-btn:hover, .spider-btn:active { scale: none; filter: none; }
+.spider-acts > *, .spider-answer button { filter: none; }
+/* Wide rows and whole cards answer with their own background. Shrinking them would move a whole line of text. */
+.upd-card, .side-link, [role="menuitem"], [data-flat] { scale: none !important; filter: none !important; }
+/* A file button must also answer the keyboard: the input inside it is .sr-only, never display:none. */
+label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--accent-2); outline-offset: 2px; }
+
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select) {
+  transition: border-color .16s, box-shadow .16s, background-color .16s;
+}
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select):where(:focus) {
+  box-shadow: 0 0 0 3px rgba(224,38,75,.26);
+}
+/* One calm ring around a field, not an outline and a glow together. */
+:where(input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select):focus-visible { outline: none; }
+::placeholder { color: var(--t3); opacity: 1; }
+/* Under 16px an iPhone zooms the whole page in when a field is touched, and leaves it zoomed. */
+@media (pointer: coarse) {
+  input:not([type="checkbox"], [type="radio"], [type="range"], [type="file"], [type="color"]), textarea, select { font-size: 16px !important; }
+}
+
+/* Square icon button without a frame: menus, close, tools. */
+.icon-btn { display: inline-flex; align-items: center; justify-content: center; flex-shrink: 0; width: 38px; height: 38px; padding: 0;
+  border: none; border-radius: var(--r-sm); background: none; color: var(--t2); cursor: pointer; }
+.icon-btn[aria-expanded="true"] { background: var(--s4); color: var(--t); }
+@media (hover: hover) { .icon-btn:hover { background: var(--s4); color: var(--t); filter: none; } }
+@media (pointer: coarse) { .icon-btn { width: 44px; height: 44px; } }
+
+/* One line of a menu (ui/Dropdown and the community share menu). */
+.menu-item { display: flex; align-items: center; gap: 11px; width: 100%; min-height: 40px; padding: 9px 12px; border: none; border-radius: 9px; background: none;
+  color: var(--t); font: 500 13.5px var(--font); text-align: start; text-decoration: none; white-space: nowrap; cursor: pointer; }
+.menu-item svg { flex-shrink: 0; color: var(--t2); }
+.menu-item[data-danger], .menu-item[data-danger] svg { color: #ff7b7b; }
+.menu-item:focus { outline: none; background: var(--s4); }
+@media (hover: hover) { .menu-item:hover { background: var(--s4); } }
+@media (pointer: coarse) { .menu-item { min-height: 46px; } }
+
+.nav-count { display: inline-block; min-width: 18px; height: 18px; margin-inline-start: 6px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: #fff; font: 700 11px/18px var(--font); text-align: center; vertical-align: 1px; font-variant-numeric: tabular-nums; }
+
+/* Picture and file of a community post (parts.tsx: the feed, the review list, the shared page). */
+.post-photo { display: block; width: 100%; margin-bottom: 14px; padding: 0; border: 1px solid var(--br); border-radius: 14px; background: var(--s1); overflow: hidden; cursor: zoom-in; }
+.post-photo img { display: block; width: 100%; min-height: 160px; max-height: min(480px, 70vh); object-fit: contain; }
+.post-file { display: flex; align-items: center; gap: 12px; min-height: 50px; margin-bottom: 10px; padding: 9px 14px; border: 1px solid var(--br); border-radius: 12px; background: var(--s3); color: var(--t); text-decoration: none; transition: background .16s, border-color .16s; }
+.post-file svg { flex-shrink: 0; color: var(--accent-text); }
+.post-file span { flex: 1; min-width: 0; font-size: 14px; font-weight: 600; line-height: 1.45; text-align: left; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
+.post-file small { flex-shrink: 0; font-size: 12px; color: var(--t3); }
+@media (hover: hover) { a.post-file:hover { background: var(--s4); border-color: var(--br2); } }
 
 /* ═══════════════════════════════════════════════════════════
    SCROLL PROGRESS BAR
@@ -496,7 +579,7 @@ body {
   margin-top: 12px;
 }
 
-.tip strong { color: var(--accent); }
+.tip strong { color: var(--accent-text); }
 
 /* ═══════════════════════════════════════════════════════════
    ANIMATIONS
@@ -521,10 +604,11 @@ body {
   to   { opacity: 1; transform: translateY(0); }
 }
 
-.anim-1 { animation: fadeUp 0.4s var(--ease-out) 0.05s both; }
-.anim-2 { animation: fadeUp 0.4s var(--ease-out) 0.1s both; }
-.anim-3 { animation: fadeUp 0.4s var(--ease-out) 0.15s both; }
-.anim-4 { animation: fadeUp 0.4s var(--ease-out) 0.2s both; }
+/* backwards, not both: when it is over nothing stays on the block, so a fixed window inside it still follows the screen. */
+.anim-1 { animation: fadeUp 0.4s var(--ease-out) 0.05s backwards; }
+.anim-2 { animation: fadeUp 0.4s var(--ease-out) 0.1s backwards; }
+.anim-3 { animation: fadeUp 0.4s var(--ease-out) 0.15s backwards; }
+.anim-4 { animation: fadeUp 0.4s var(--ease-out) 0.2s backwards; }
 
 /* Respect "reduce motion" AND lighten paint on low-end phones: stop infinite/heavy
    animations (marquee, aurora, grain) and near-instant everything else — the UI stays
@@ -539,6 +623,7 @@ body {
   .marquee-track { animation: none !important; }
   .aurora::before, .aurora::after, .grain { display: none !important; }
   .card-lift:hover, .card-lift:active { transform: none !important; }
+  button:active, label:active, .tap:active { scale: none !important; }
 }
 
 /* ═══════════════════════════════════════════════════════════
@@ -631,10 +716,6 @@ body {
 .install-text { flex: 1; min-width: 0; display: flex; flex-direction: column; line-height: 1.35; font-size: 12px; color: var(--t2); }
 .install-text b { font-size: 13px; color: var(--t); }
 .install-text span { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; text-align: left; }
-.install-go { flex-shrink: 0; padding: 8px 18px; border: none; border-radius: 9px; background: var(--accent); color: #fff; font: 700 13px var(--font); cursor: pointer; }
-.install-go:hover { background: var(--accent-2); }
-.install-x { flex-shrink: 0; display: flex; padding: 9px; margin-right: -6px; border: none; background: none; color: var(--t3); cursor: pointer; }
-.install-x:hover { color: var(--t); }
 
 /* ═══════════════════════════════════════════════════════════
    THE SKY — the updates page (/updates) and its notification

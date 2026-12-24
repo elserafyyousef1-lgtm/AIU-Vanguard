@@ -89,10 +89,11 @@ export default function OnboardingPage() {
           </p>
         </div>
 
-        <label style={{ fontSize: 12, fontWeight: 600, color: 'var(--t2)', display: 'block', marginBottom: 6 }}>
+        <label htmlFor="student-id" style={{ fontSize: 12, fontWeight: 600, color: 'var(--t2)', display: 'block', marginBottom: 6 }}>
           Student ID
         </label>
         <input
+          id="student-id"
           type="text"
           inputMode="numeric"
           maxLength={8}
@@ -114,24 +115,16 @@ export default function OnboardingPage() {
         <button
           onClick={save}
           disabled={saving || studentId.length !== 8}
-          style={{
-            width: '100%', padding: 13, borderRadius: 12, marginTop: 18,
-            background: (saving || studentId.length !== 8) ? 'var(--s3)' : 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-            color: (saving || studentId.length !== 8) ? 'var(--t3)' : 'white',
-            border: 'none', fontSize: 15, fontWeight: 700, fontFamily: 'var(--font)',
-            cursor: (saving || studentId.length !== 8) ? 'not-allowed' : 'pointer',
-            display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-          }}
+          className="btn-primary"
+          style={{ width: '100%', marginTop: 18, opacity: saving ? 1 : undefined }}   // faded = not 8 digits yet, never "Saving…"
         >
           {saving ? <><Loader2 size={16} className="animate-spin" /> Saving…</> : 'Continue →'}
         </button>
         <button
           onClick={skip}
           disabled={saving}
-          style={{
-            width: '100%', padding: 10, marginTop: 6, background: 'none', border: 'none',
-            color: 'var(--t3)', fontSize: 13, fontFamily: 'var(--font)', cursor: 'pointer',
-          }}
+          className="btn-link"
+          style={{ width: '100%', justifyContent: 'center', marginTop: 6, color: 'var(--t2)' }}
         >Not now</button>
       </div>
     </div>

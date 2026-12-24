@@ -4,7 +4,7 @@ import { useState, useEffect, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { useUIStore } from '@/lib/store'
 import { createClient } from '@/lib/supabase/client'
-import { Search } from 'lucide-react'
+import { Search, X } from 'lucide-react'
 
 const COMMANDS = [
   { label:'🏠 Home', path:'/', group:'Navigation' },
@@ -103,17 +103,19 @@ export function CommandPalette() {
             value={query}
             onChange={e => { setQuery(e.target.value); setSelected(0) }}
             placeholder="Search courses and pages..."
+            aria-label="Search courses and pages"
             style={{
-              flex:1, background:'none', border:'none', outline:'none',
+              flex:1, minWidth:0, background:'none', border:'none', outline:'none', boxShadow:'none',
               color:'var(--t)', fontSize:15, fontFamily:'var(--font)',
               caretColor:'var(--accent)',
             }}
           />
-          <kbd style={{
-            fontFamily:'var(--font-mono)', fontSize:10,
+          <kbd className="cmd-key" style={{
+            fontFamily:'var(--font-mono)', fontSize:11,
             background:'var(--s3)', border:'1px solid var(--br2)',
             padding:'2px 6px', borderRadius:5, color:'var(--t3)',
           }}>ESC</kbd>
+          <button type="button" className="icon-btn cmd-x" onClick={() => setCmdOpen(false)} aria-label="Close" tabIndex={-1} style={{ margin:'-10px -10px -10px 0' }}><X size={18} /></button>
         </div>
 
         {/* Results */}
@@ -128,7 +130,7 @@ export function CommandPalette() {
               <div key={group}>
                 <div style={{
                   padding:'6px 18px 4px',
-                  fontSize:10, fontFamily:'var(--font-mono)',
+                  fontSize:11, fontFamily:'var(--font-mono)',
                   color:'var(--t3)', textTransform:'uppercase', letterSpacing:'0.08em',
                 }}>{group}</div>
                 {filtered.filter(c => c.group === group).map((cmd, gi) => {
@@ -136,12 +138,15 @@ export function CommandPalette() {
                   return (
                     <div
                       key={cmd.path}
+                      role="button" tabIndex={0}
                       onClick={() => { router.push(cmd.path); setCmdOpen(false) }}
+                      onFocus={() => setSelected(globalIdx)}   // Enter is handled above, for the selected line
+                      onKeyDown={e => { if (e.key === ' ') { e.preventDefault(); router.push(cmd.path); setCmdOpen(false) } }}
                       style={{
                         padding:'10px 18px',
                         background: globalIdx === selected ? 'var(--s3)' : 'transparent',
                         cursor:'pointer', fontSize:14, color:'var(--t)',
-                        transition:'background 0.1s',
+                        transition:'background 0.1s', outlineOffset:-2,
                       }}
                       onMouseEnter={() => setSelected(globalIdx)}
                     >{cmd.label}</div>
@@ -153,10 +158,10 @@ export function CommandPalette() {
         </div>
 
         {/* Footer */}
-        <div style={{
+        <div className="cmd-foot" style={{
           padding:'8px 18px',
           borderTop:'1px solid var(--br)',
-          display:'flex', gap:16,
+          gap:16,
           fontSize:11, color:'var(--t3)', fontFamily:'var(--font-mono)',
         }}>
           <span><kbd style={{ padding:'1px 5px', background:'var(--s3)', borderRadius:4, border:'1px solid var(--br2)' }}>↑↓</kbd> navigate</span>
@@ -164,6 +169,16 @@ export function CommandPalette() {
           <span><kbd style={{ padding:'1px 5px', background:'var(--s3)', borderRadius:4, border:'1px solid var(--br2)' }}>ESC</kbd> close</span>
         </div>
       </div>
+
+      {/* A finger has no Esc or arrow keys: it gets an X instead of the key hints. */}
+      <style jsx>{`
+        .cmd-foot { display: flex; }
+        .cmd-x { display: none; }
+        @media (pointer: coarse) {
+          .cmd-foot, .cmd-key { display: none; }
+          .cmd-x { display: inline-flex; }
+        }
+      `}</style>
     </div>
   )
 }

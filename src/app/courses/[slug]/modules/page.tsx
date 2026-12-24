@@ -300,7 +300,7 @@ export default function CourseModulesPage() {
     return (
       <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}><SiteNav /><main style={{ maxWidth: 760, margin: '0 auto', padding: 40, color: 'var(--t2)' }}>
         Could not load the course content.{' '}
-        <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+        <button onClick={() => { setLoading(true); load() }} className="btn-link">Try again</button>
       </main></div>
     )
   }
@@ -318,7 +318,7 @@ export default function CourseModulesPage() {
       <SiteNav />
       <main style={{ maxWidth: 860, margin: '0 auto', padding: '32px 20px 80px' }}>
         <div style={{ marginBottom: 20 }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: meta?.color || 'var(--accent)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6 }}>{course.code} · Modules</div>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: meta?.color || 'var(--accent-text)', textTransform: 'uppercase', letterSpacing: '0.1em', marginBottom: 6 }}>{course.code} · Modules</div>
           <h1 style={{ fontSize: 'clamp(22px,4vw,30px)', fontWeight: 800, color: 'var(--t)' }}>{course.title}</h1>
           <p style={{ color: 'var(--t2)', marginTop: 6, fontSize: 14 }}>
             {canManage
@@ -327,7 +327,7 @@ export default function CourseModulesPage() {
           </p>
         </div>
 
-        {canManage && <button onClick={addWeek} style={btnPrimary}><Plus size={15} /> Add week</button>}
+        {canManage && <button onClick={addWeek} className="btn-primary btn-sm"><Plus size={15} /> Add week</button>}
 
         {weeks.length === 0 ? (
           <div style={{ marginTop: 20, padding: 40, textAlign: 'center', color: 'var(--t3)', border: '1px dashed var(--br)', borderRadius: 14 }}>
@@ -338,6 +338,7 @@ export default function CourseModulesPage() {
             {weeks.map(w => {
               const items = modules.filter(m => m.week_id === w.id)
               const isOpen = open[w.id]
+              const toggle = () => setOpen(o => ({ ...o, [w.id]: !o[w.id] }))
               return (
                 <div key={w.id}
                   onDragOver={(e) => { if (dragWeek && dragWeek !== w.id) { e.preventDefault(); setDragOver(w.id) } }}
@@ -345,7 +346,7 @@ export default function CourseModulesPage() {
                   style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 14, overflow: 'hidden',
                     outline: dragOver === w.id && dragWeek ? '2px solid var(--accent)' : 'none', outlineOffset: -1,
                     opacity: dragWeek === w.id ? 0.5 : 1, transition: 'opacity .15s' }}>
-                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', cursor: 'pointer' }} onClick={() => setOpen(o => ({ ...o, [w.id]: !o[w.id] }))}>
+                  <div style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '14px 16px', cursor: 'pointer' }} onClick={toggle}>
                     {canManage && (
                       <span
                         draggable
@@ -356,10 +357,15 @@ export default function CourseModulesPage() {
                         title="Drag to reorder week"
                       ><GripVertical size={15} /></span>
                     )}
-                    {isOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
-                    <span style={{ fontWeight: 700, color: 'var(--t)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{w.title}</span>
-                    <span style={{ fontSize: 12, color: 'var(--t3)', flexShrink: 0 }}>{items.length} {items.length === 1 ? 'item' : 'items'}</span>
-                    {canManage && <button onClick={(e) => { e.stopPropagation(); delWeek(w.id) }} style={iconBtn} title="Delete week"><Trash2 size={14} /></button>}
+                    {/* The button is this part, not the row: a screen reader cannot find Delete inside another button. */}
+                    <div role="button" tabIndex={0} aria-expanded={!!isOpen}
+                      onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); toggle() } }}
+                      style={{ display: 'flex', alignItems: 'center', gap: 10, flex: 1, minWidth: 0, borderRadius: 8 }}>
+                      {isOpen ? <ChevronDown size={17} /> : <ChevronRight size={17} />}
+                      <span style={{ fontWeight: 700, color: 'var(--t)', flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>{w.title}</span>
+                      <span style={{ fontSize: 12, color: 'var(--t3)', flexShrink: 0 }}>{items.length} {items.length === 1 ? 'item' : 'items'}</span>
+                    </div>
+                    {canManage && <button onClick={(e) => { e.stopPropagation(); delWeek(w.id) }} className="icon-btn hover:!text-[#ff7b7b]" style={rowIcon} title="Delete week" aria-label="Delete week"><Trash2 size={15} /></button>}
                   </div>
                   {isOpen && (
                     <div style={{ borderTop: '1px solid var(--br)', padding: '8px 8px 12px' }}>
@@ -373,7 +379,7 @@ export default function CourseModulesPage() {
                           <div
                             onDragOver={(e) => { if (dragModule && dragModule.weekId === w.id && dragModule.id !== m.id) { e.preventDefault(); e.stopPropagation(); setDragOver(m.id) } }}
                             onDrop={(e) => { if (dragModule?.weekId === w.id) { e.preventDefault(); e.stopPropagation(); dropModule(w.id, m.id) } }}
-                            style={{ display: 'flex', alignItems: 'flex-start', gap: 11, padding: '10px 12px', borderRadius: 10,
+                            style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'flex-start', gap: '8px 11px', padding: '10px 12px', borderRadius: 10,
                               opacity: dragModule?.id === m.id ? 0.4 : 1,
                               boxShadow: dragOver === m.id && dragModule ? 'inset 0 2px 0 var(--accent)' : 'none' }}>
                             {canManage && (
@@ -386,18 +392,21 @@ export default function CourseModulesPage() {
                               ><GripVertical size={14} /></span>
                             )}
                             <Icon size={16} style={{ color: meta?.color || 'var(--accent)', flexShrink: 0, marginTop: 2 }} />
-                            <div style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere' }}>
+                            <div style={{ flex: '1 1 140px', minWidth: 0, overflowWrap: 'anywhere' }}>
                               {href && !embed
-                                ? <a href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--t)', textDecoration: 'none', fontSize: 14 }}>{m.title}</a>
+                                ? <a href={href} target="_blank" rel="noopener noreferrer" style={{ display: 'block', padding: '10px 0', margin: '-10px 0', color: 'var(--t)', textDecoration: 'none', fontSize: 14 }}>{m.title}</a>
                                 : <span style={{ color: 'var(--t)', fontSize: 14 }}>{m.title}</span>}
                               {m.body && <p style={{ fontSize: 12.5, color: 'var(--t3)', marginTop: 3, whiteSpace: 'pre-wrap', lineHeight: 1.5 }}>{m.body}</p>}
                             </div>
-                            {canIndex && isIndexable(m.file_url) && (
-                              <AiStatus doc={aiDocs.find(d => d.module_id === m.id) || aiDocs.find(d => !d.module_id && d.file_url === m.file_url)}
-                                progress={indexing[m.id]} onIndex={() => indexModule(m)} />
-                            )}
-                            <span style={{ fontSize: 11, color: 'var(--t3)', textTransform: 'uppercase', flexShrink: 0, marginTop: 2 }}>{m.type}</span>
-                            {canManage && <button onClick={() => delModule(m)} style={iconBtn} title="Delete"><Trash2 size={13} /></button>}
+                            {/* One group: on a phone it moves under the title together instead of squeezing it */}
+                            <div style={{ display: 'flex', alignItems: 'flex-start', gap: 11, flexShrink: 0, marginInlineStart: 'auto' }}>
+                              {canIndex && isIndexable(m.file_url) && (
+                                <AiStatus doc={aiDocs.find(d => d.module_id === m.id) || aiDocs.find(d => !d.module_id && d.file_url === m.file_url)}
+                                  progress={indexing[m.id]} onIndex={() => indexModule(m)} />
+                              )}
+                              <span style={{ fontSize: 11, color: 'var(--t3)', textTransform: 'uppercase', flexShrink: 0, marginTop: 2 }}>{m.type}</span>
+                              {canManage && <button onClick={() => delModule(m)} className="icon-btn hover:!text-[#ff7b7b]" style={rowIcon} title="Delete" aria-label="Delete item"><Trash2 size={14} /></button>}
+                            </div>
                           </div>
                           {embed && (
                             <div style={{ padding: '2px 12px 10px 42px' }}>
@@ -412,15 +421,15 @@ export default function CourseModulesPage() {
                       })}
                       {canManage && (
                         <div style={{ display: 'flex', gap: 8, padding: '8px 12px 4px', flexWrap: 'wrap' }}>
-                          <label style={{ ...btnGhost, cursor: busy ? 'wait' : 'pointer' }}>
+                          <label className="btn-subtle btn-sm" style={{ cursor: busy ? 'wait' : 'pointer', opacity: busy && busy.weekId !== w.id ? 0.55 : 1 }}>
                             {busy?.weekId === w.id ? <><Loader2 size={14} className="animate-spin" /> Uploading{busy?.pct == null ? "…" : ` ${busy.pct}%`}</> : <><Upload size={14} /> Upload PDF / PowerPoint</>}
-                            <input type="file" accept={COURSE_FILE_ACCEPT} style={{ display: 'none' }} disabled={!!busy}
+                            <input type="file" accept={COURSE_FILE_ACCEPT} className="sr-only" disabled={!!busy}
                               onChange={e => { uploadFile(w.id, e.target.files?.[0] || null); e.target.value = '' }} />
                           </label>
-                          <button onClick={() => addLink(w.id)} style={btnGhost}><LinkIcon size={14} /> Link</button>
-                          <button onClick={() => addVideo(w.id)} style={btnGhost}><Video size={14} /> Video</button>
-                          <button onClick={() => addQuiz(w.id)} style={btnGhost}><GraduationCap size={14} /> Quiz</button>
-                          <button onClick={() => addAssignment(w.id)} style={btnGhost}><FileText size={14} /> Assignment</button>
+                          <button onClick={() => addLink(w.id)} className="btn-subtle btn-sm"><LinkIcon size={14} /> Link</button>
+                          <button onClick={() => addVideo(w.id)} className="btn-subtle btn-sm"><Video size={14} /> Video</button>
+                          <button onClick={() => addQuiz(w.id)} className="btn-subtle btn-sm"><GraduationCap size={14} /> Quiz</button>
+                          <button onClick={() => addAssignment(w.id)} className="btn-subtle btn-sm"><FileText size={14} /> Assignment</button>
                         </div>
                       )}
                     </div>
@@ -449,13 +458,12 @@ function AiStatus({ doc, progress, onIndex }: { doc?: AiDoc; progress?: string; 
     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, flexShrink: 0, fontSize: 11, color }}>
       <span title={tip} style={{ display: 'inline-flex', alignItems: 'center', gap: 4, marginTop: 2 }}><Sparkles size={11} /> {text}</span>
       <button onClick={onIndex} disabled={!!progress} title={doc ? 'Re-index for the AI tutor' : 'Index for the AI tutor'} aria-label={doc ? 'Re-index for the AI tutor' : 'Index for the AI tutor'}
-        style={{ ...iconBtn, cursor: progress ? 'wait' : 'pointer' }}>
-        {progress ? <Loader2 size={13} className="animate-spin" /> : <RefreshCw size={13} />}
+        className="icon-btn" style={{ ...rowIcon, cursor: progress ? 'wait' : 'pointer' }}>
+        {progress ? <Loader2 size={14} className="animate-spin" /> : <RefreshCw size={14} />}
       </button>
     </span>
   )
 }
 
-const btnPrimary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }
-const btnGhost: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 6, padding: '7px 12px', borderRadius: 9, background: 'var(--s3)', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 12.5, fontWeight: 600, fontFamily: 'var(--font)' }
-const iconBtn: React.CSSProperties = { display: 'inline-flex', padding: 5, borderRadius: 7, background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer' }
+// The full-size .icon-btn, without making its row taller
+const rowIcon: React.CSSProperties = { margin: -8 }

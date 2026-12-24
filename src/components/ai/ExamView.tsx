@@ -17,6 +17,7 @@ import { ComputeValueInput } from './answers/ComputeValueInput'
 import { DeriveEquationInput } from './answers/DeriveEquationInput'
 import { ScoreRing } from './ScoreRing'
 import { gradeFillTable, gradeComputeValue, gradeDeriveEquation } from '@/lib/ai/grading'
+import { ROW } from './row'
 
 interface Props {
   courseSlug: string
@@ -244,6 +245,14 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [phase, timeLeft])
 
+  // On a phone the question numbers are one scrolling row: keep the current one in sight.
+  const numbers = useRef<HTMLDivElement>(null)
+  useEffect(() => {
+    const row = numbers.current
+    const el = row?.children[idx] as HTMLElement | undefined
+    if (row && el) row.scrollLeft = el.offsetLeft - (row.clientWidth - el.offsetWidth) / 2
+  }, [idx, phase, active])
+
   const answeredCount = answers.filter((a, i) => isAnswered(questions[i], a)).length
   const score = questions.reduce((n, q, i) => n + (isCorrect(q, answers[i]) ? 1 : 0), 0)
   const pct = questions.length ? Math.round((score / questions.length) * 100) : 0
@@ -253,7 +262,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
     return (
       <div style={{ flex:1, overflowY:'auto', padding:'24px 20px', display:'flex', flexDirection:'column', gap:18 }}>
         <div style={{ textAlign:'center', display:'flex', flexDirection:'column', alignItems:'center', gap:10 }}>
-          <div style={{ width:52, height:52, borderRadius:15, background:'linear-gradient(135deg, rgba(224,38,75,0.18), rgba(139,92,246,0.18))', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent)' }}>
+          <div style={{ width:52, height:52, borderRadius:15, background:'linear-gradient(135deg, rgba(224,38,75,0.18), rgba(139,92,246,0.18))', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent-text)' }}>
             <GraduationCap size={24} />
           </div>
           <div style={{ fontWeight:800, fontSize:17, color:'var(--t)' }}>Exam Simulator</div>
@@ -268,8 +277,8 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
               عندك امتحان لسه مخلصش: {saved.questions.length} سؤال، فاضل {fmt(saved.timeLeft)}.
             </div>
             <div style={{ display:'flex', gap:8 }}>
-              <button onClick={resume} style={{ flex:1, padding:'9px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:12.5, fontWeight:700, fontFamily:'var(--font)' }}>كمّل الامتحان · Resume</button>
-              <button onClick={discard} style={{ padding:'9px 12px', borderRadius:10, background:'transparent', color:'var(--t3)', border:'1px solid var(--br)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)' }}>سيبه</button>
+              <button onClick={resume} className="btn-primary btn-sm" style={{ flex:1, paddingInline:8 }}>كمّل الامتحان · Resume</button>
+              <button onClick={discard} className="btn-ghost btn-sm" style={{ color:'var(--t2)' }}>سيبه</button>
             </div>
           </div>
         )}
@@ -278,11 +287,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
           <div style={{ fontSize:11.5, color:'var(--t3)', marginBottom:8, textAlign:'center' }}>Questions</div>
           <div style={{ display:'flex', gap:8, justifyContent:'center' }}>
             {COUNTS.map(c => (
-              <button key={c} onClick={() => setCount(c)} style={{
-                padding:'8px 18px', borderRadius:10, cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700,
-                background: count === c ? 'var(--accent)' : 'var(--s3)', color: count === c ? 'white' : 'var(--t2)',
-                border:'1px solid ' + (count === c ? 'var(--accent)' : 'var(--br)'),
-              }}>{c}</button>
+              <button key={c} onClick={() => setCount(c)} className="chip" aria-pressed={count === c} style={{ paddingInline:18 }}>{c}</button>
             ))}
           </div>
         </div>
@@ -291,11 +296,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
           <div style={{ fontSize:11.5, color:'var(--t3)', marginBottom:8, textAlign:'center' }}>Difficulty</div>
           <div style={{ display:'flex', gap:8, justifyContent:'center' }}>
             {DIFFS.map(d => (
-              <button key={d.key} onClick={() => setDifficulty(d.key)} style={{
-                padding:'8px 16px', borderRadius:10, cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700,
-                background: difficulty === d.key ? 'var(--accent)' : 'var(--s3)', color: difficulty === d.key ? 'white' : 'var(--t2)',
-                border:'1px solid ' + (difficulty === d.key ? 'var(--accent)' : 'var(--br)'),
-              }}>{d.label}</button>
+              <button key={d.key} onClick={() => setDifficulty(d.key)} className="chip" aria-pressed={difficulty === d.key}>{d.label}</button>
             ))}
           </div>
         </div>
@@ -304,14 +305,14 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
           ⏱ الوقت: {fmt(count * SECONDS_PER_Q)} دقيقة
         </div>
 
-        <button onClick={start} style={{ marginTop:4, padding:'12px', borderRadius:12, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', color:'white', border:'none', cursor:'pointer', fontFamily:'var(--font)', fontSize:14, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+        <button onClick={start} className="btn-primary" style={{ marginTop:4 }}>
           <GraduationCap size={16} /> Start exam
         </button>
-        <button onClick={openPast} style={{ padding:'10px', borderRadius:11, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
-          <History size={14} /> امتحاناتي المحفوظة · Review past exams
+        <button onClick={openPast} className="btn-subtle btn-sm" style={{ minHeight:44, paddingInline:8, fontSize:12.5, whiteSpace:'normal' }}>
+          <History size={15} style={{ flexShrink:0 }} /> امتحاناتي المحفوظة · Review past exams
         </button>
-        <button onClick={onExit} style={{ background:'transparent', border:'none', color:'var(--t3)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)', display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
-          <ArrowLeft size={13} /> Back to chat
+        <button onClick={onExit} className="btn-link" style={{ justifyContent:'center', color:'var(--t2)' }}>
+          <ArrowLeft size={15} /> Back to chat
         </button>
       </div>
     )
@@ -321,7 +322,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
   if (phase === 'loading') {
     return (
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:13, color:'var(--t3)', padding:20 }}>
-        <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent)' }} />
+        <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent-text)' }} />
         <div dir="rtl" style={{ fontSize:13.5, color:'var(--t2)', fontWeight:600, textAlign:'center' }}>بقرا مواد <b style={{ color:'var(--t)' }}>{courseName || courseSlug}</b> وبحضّرلك امتحانك…</div>
         <div style={{ width:190, height:4, borderRadius:2, background:'var(--s1)', overflow:'hidden' }}>
           <div style={{ width:'38%', height:'100%', background:'linear-gradient(90deg, transparent, var(--accent), transparent)', animation:'scan 1.1s ease-in-out infinite' }} />
@@ -337,7 +338,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
     return (
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14, padding:20 }}>
         <div dir="rtl" style={{ fontSize:14, color:'var(--t)', fontWeight:700, textAlign:'center' }}>امتحانك جاهز: {questions.length} سؤال في {fmt(timeLeft)}</div>
-        <button onClick={begin} style={{ padding:'10px 22px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)' }}>ابدأ · Start</button>
+        <button onClick={begin} className="btn-primary">ابدأ · Start</button>
       </div>
     )
   }
@@ -348,8 +349,8 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14, padding:20 }}>
         <div style={{ fontSize:13, color:'var(--t2)', textAlign:'center', lineHeight:1.6 }}>{error}</div>
         <div style={{ display:'flex', gap:8 }}>
-          <button onClick={start} style={{ padding:'9px 16px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:12.5, fontWeight:700, fontFamily:'var(--font)' }}>Try again</button>
-          <button onClick={onExit} style={{ padding:'9px 16px', borderRadius:10, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)' }}>Back to chat</button>
+          <button onClick={start} className="btn-primary btn-sm">Try again</button>
+          <button onClick={onExit} className="btn-subtle btn-sm">Back to chat</button>
         </div>
       </div>
     )
@@ -360,7 +361,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
     return (
       <div style={{ flex:1, overflowY:'auto', padding:'20px', display:'flex', flexDirection:'column', gap:11 }}>
         <div style={{ display:'flex', alignItems:'center', gap:8 }}>
-          <button onClick={() => setPhase('intro')} style={{ padding:'7px 10px', borderRadius:9, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', display:'flex', alignItems:'center', fontFamily:'var(--font)' }}><ArrowLeft size={14} /></button>
+          <button onClick={() => setPhase('intro')} aria-label="Back" className="btn-subtle btn-icon"><ArrowLeft size={16} /></button>
           <div dir="rtl" style={{ fontWeight:800, fontSize:15, color:'var(--t)' }}>امتحاناتي المحفوظة</div>
         </div>
         {loadingPast ? (
@@ -373,17 +374,18 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
           </div>
         ) : (
           pastExams.map(e => {
-            const col = e.percent >= 70 ? '#22c55e' : e.percent >= 40 ? '#f59e0b' : 'var(--accent)'
+            const col = e.percent >= 70 ? '#22c55e' : e.percent >= 40 ? '#f59e0b' : 'var(--accent-text)'
             const d = new Date(e.created_at)
             const when = d.toLocaleDateString(undefined, { day:'numeric', month:'short' }) + ' · ' + d.toLocaleTimeString(undefined, { hour:'2-digit', minute:'2-digit' })
             return (
               <div key={e.id} style={{ display:'flex', alignItems:'center', gap:9, background:'var(--s3)', border:'1px solid var(--br)', borderRadius:12, padding:'10px 12px' }}>
-                <button onClick={() => openExam(e.id)} style={{ flex:1, textAlign:'start', background:'transparent', border:'none', cursor:'pointer', fontFamily:'var(--font)', display:'flex', flexDirection:'column', gap:3 }}>
+                <button onClick={() => openExam(e.id)} data-flat style={{ flex:1, minWidth:0, minHeight:40, textAlign:'start', background:'transparent', border:'none', cursor:'pointer', fontFamily:'var(--font)', display:'flex', flexDirection:'column', justifyContent:'center', gap:3 }}>
                   <span style={{ fontSize:13, fontWeight:700, color:'var(--t)' }}>{e.score} / {e.total} <span style={{ color:col, fontWeight:800 }}>· {e.percent}%</span></span>
-                  <span style={{ fontSize:11, color:'var(--t3)' }}>{when}{e.difficulty ? ' · ' + e.difficulty : ''}</span>
+                  <span style={{ fontSize:11.5, color:'var(--t3)' }}>{when}{e.difficulty ? ' · ' + e.difficulty : ''}</span>
                 </button>
-                <button onClick={() => openExam(e.id)} style={{ padding:'7px 12px', borderRadius:9, background:'var(--s2)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>راجع</button>
-                <button onClick={() => delExam(e.id)} title={deleting === e.id ? 'Tap again to delete' : 'Delete'} aria-label={deleting === e.id ? 'Tap again to delete' : 'Delete'} style={{ padding:'7px', borderRadius:9, background:'transparent', border:'1px solid ' + (deleting === e.id ? '#ef4444' : 'var(--br)'), color: deleting === e.id ? '#ef4444' : 'var(--t3)', cursor:'pointer', display:'flex', alignItems:'center', gap:5, fontSize:11.5, fontWeight:700, fontFamily:'var(--font)' }}><Trash2 size={13} />{deleting === e.id && 'أكيد؟'}</button>
+                <button onClick={() => openExam(e.id)} className="btn-subtle btn-sm" style={{ flexShrink:0 }}>راجع</button>
+                <button onClick={() => delExam(e.id)} title={deleting === e.id ? 'Tap again to delete' : 'Delete'} aria-label={deleting === e.id ? 'Tap again to delete' : 'Delete'} className="btn-ghost btn-sm btn-icon"
+                  style={{ flexShrink:0, background:'transparent', color:'var(--t2)', ...(deleting === e.id ? { width:'auto', padding:'0 10px', gap:5, fontSize:12.5, borderColor:'#ef4444', color:'#ef4444' } : null) }}><Trash2 size={15} />{deleting === e.id && 'أكيد؟'}</button>
               </div>
             )
           })
@@ -418,9 +420,9 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
               const col = p >= 70 ? '#22c55e' : p >= 40 ? '#f59e0b' : 'var(--accent)'
               return (
                 <div key={topic}>
-                  <div style={{ display:'flex', justifyContent:'space-between', fontSize:12, marginBottom:3 }}>
-                    <span style={{ color:'var(--t2)', fontWeight:600 }}>{topic}</span>
-                    <span style={{ color:col, fontWeight:700 }}>{s.correct}/{s.total}</span>
+                  <div style={{ display:'flex', justifyContent:'space-between', gap:8, fontSize:12, marginBottom:3 }}>
+                    <span dir="auto" style={{ minWidth:0, color:'var(--t2)', fontWeight:600 }}>{topic}</span>
+                    <span style={{ flexShrink:0, color: p >= 40 ? col : 'var(--accent-text)', fontWeight:700 }}>{s.correct}/{s.total}</span>
                   </div>
                   <div style={{ height:5, borderRadius:3, background:'var(--s1)', overflow:'hidden' }}>
                     <div style={{ width:`${p}%`, height:'100%', background:col }} />
@@ -435,8 +437,8 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', gap:8 }}>
           <span style={{ fontSize:12, color:'var(--t3)', fontWeight:600 }}>Review{mistakesOnly ? ' · غلطاتي' : ''}</span>
           {wrongCount > 0 && (
-            <button onClick={() => setMistakesOnly(v => !v)} style={{ display:'inline-flex', alignItems:'center', gap:5, padding:'5px 10px', borderRadius:8, fontSize:11.5, fontWeight:700, fontFamily:'var(--font)', cursor:'pointer', background: mistakesOnly ? 'var(--accent)' : 'var(--s3)', color: mistakesOnly ? '#fff' : 'var(--t2)', border:'1px solid ' + (mistakesOnly ? 'var(--accent)' : 'var(--br)') }}>
-              <Filter size={12} /> غلطاتي بس ({wrongCount})
+            <button onClick={() => setMistakesOnly(v => !v)} className="chip" aria-pressed={mistakesOnly}>
+              <Filter size={14} /> غلطاتي بس ({wrongCount})
             </button>
           )}
         </div>
@@ -447,7 +449,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
           return (
             <div key={i} style={{ background:'var(--s3)', border:'1px solid var(--br)', borderRadius:12, padding:'12px 14px' }}>
               <div style={{ display:'flex', gap:8, alignItems:'flex-start', marginBottom:8 }}>
-                <span style={{ flexShrink:0, width:20, height:20, borderRadius:6, display:'flex', alignItems:'center', justifyContent:'center', background: right ? '#22c55e' : 'var(--accent)', color:'white' }}>
+                <span style={{ flexShrink:0, width:20, height:20, borderRadius:6, display:'flex', alignItems:'center', justifyContent:'center', color:'var(--t)', background: right ? 'rgba(34,197,94,0.24)' : 'rgba(224,38,75,0.24)', border:'1px solid ' + (right ? '#22c55e' : 'var(--accent)') }}>
                   {right ? <Check size={12} /> : <X size={12} />}
                 </span>
                 <div style={{ fontSize:13, fontWeight:600, color:'var(--t)', lineHeight:1.5 }}><RichText content={`${i + 1}. ${q.question}`} /></div>
@@ -471,7 +473,7 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
                   {q.options.map((opt, oi) => {
                     const optRight = oi === q.correctIndex
                     const isMine = oi === mine
-                    const color = optRight ? '#22c55e' : isMine ? 'var(--accent)' : 'var(--t3)'
+                    const color = optRight ? '#22c55e' : isMine ? 'var(--accent-text)' : 'var(--t3)'
                     return (
                       <div key={oi} style={{ fontSize:12.5, color, display:'flex', gap:6, alignItems:'flex-start' }}>
                         <span style={{ flexShrink:0, fontWeight:700 }}>{String.fromCharCode(65 + oi)}.</span>
@@ -492,15 +494,15 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
 
         <div style={{ display:'flex', gap:8, marginTop:2 }}>
           {reviewing ? (
-            <button onClick={openPast} style={{ flex:1, padding:'11px', borderRadius:11, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)', display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
+            <button onClick={openPast} className="btn-subtle btn-sm" style={{ flex:1, minHeight:44, paddingInline:10 }}>
               <History size={14} /> امتحاناتي
             </button>
           ) : (
-            <button onClick={() => setPhase('intro')} style={{ flex:1, padding:'11px', borderRadius:11, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', color:'white', border:'none', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)', display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
+            <button onClick={() => setPhase('intro')} className="btn-primary btn-sm" style={{ flex:1, minHeight:44, paddingInline:10 }}>
               <RotateCcw size={14} /> New exam
             </button>
           )}
-          <button onClick={onExit} style={{ flex:1, padding:'11px', borderRadius:11, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)' }}>Back to chat</button>
+          <button onClick={onExit} className="btn-subtle btn-sm" style={{ flex:1, minHeight:44, paddingInline:10 }}>Back to chat</button>
         </div>
       </div>
     )
@@ -518,9 +520,9 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
       <div style={{ padding:'10px 20px', borderBottom:'1px solid var(--br)', flexShrink:0 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
           <span style={{ fontSize:12.5, fontWeight:700, color:'var(--t2)' }}>Q {idx + 1} / {questions.length}
-            {grounded !== null && <span title={grounded ? 'From your course materials' : 'No indexed materials for this course — general questions'} style={{ marginInlineStart:8, fontSize:10, color: grounded ? 'var(--t3)' : '#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>{grounded ? 'from materials' : 'أسئلة عامة'}</span>}
+            {grounded !== null && <span title={grounded ? 'From your course materials' : 'No indexed materials for this course — general questions'} style={{ marginInlineStart:8, fontSize: grounded ? 11 : 11.5, color: grounded ? 'var(--t3)' : '#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>{grounded ? 'from materials' : 'أسئلة عامة'}</span>}
           </span>
-          <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:12.5, fontWeight:700, color: low ? 'var(--accent)' : 'var(--t2)', fontFamily:'var(--font-mono)' }}>
+          <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:12.5, fontWeight:700, color: low ? 'var(--accent-text)' : 'var(--t2)', fontFamily:'var(--font-mono)' }}>
             <svg width={16} height={16} style={{ transform:'rotate(-90deg)' }}>
               <circle cx={8} cy={8} r={6} fill="none" stroke="var(--s1)" strokeWidth={2.5} />
               <circle cx={8} cy={8} r={6} fill="none" stroke={low ? 'var(--accent)' : (tfrac < 0.4 ? '#f59e0b' : 'var(--t2)')} strokeWidth={2.5} strokeLinecap="round"
@@ -532,18 +534,19 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
         <div style={{ height:4, borderRadius:2, background:'var(--s1)', overflow:'hidden' }}>
           <div style={{ width:`${((idx + 1) / questions.length) * 100}%`, height:'100%', background:'var(--accent)', transition:'width 0.2s' }} />
         </div>
-        {/* Question navigator: jump to any question; shows answered (green) vs current (accent) vs untouched */}
-        <div style={{ display:'flex', flexWrap:'wrap', gap:5, marginTop:9 }}>
+        {/* Question navigator: jump to any question; shows answered (green) vs current (accent) vs untouched.
+            The padding leaves room for the focus ring, which a scrolling row would cut off. */}
+        <div ref={numbers} className="relative flex overflow-x-auto motion-safe:scroll-smooth md:flex-wrap" style={{ gap:6, padding:4, margin:'5px -4px -4px' }}>
           {questions.map((_, i) => {
             const cur = i === idx
             const done = isAnswered(questions[i], answers[i])
             return (
               <button key={i} onClick={() => setIdx(i)} title={`Question ${i + 1}${done ? ' · answered' : ''}`}
-                style={{ width:24, height:24, borderRadius:7, fontFamily:'var(--font-mono)', fontSize:11, fontWeight:700, cursor:'pointer',
+                aria-label={`Question ${i + 1}${done ? ', answered' : ''}`} aria-current={cur ? 'step' : undefined}
+                style={{ flexShrink:0, width:36, height:38, borderRadius:10, fontFamily:'var(--font-mono)', fontSize:13, fontWeight:700, cursor:'pointer',
                   background: cur ? 'var(--accent)' : done ? 'rgba(63,174,106,0.16)' : 'var(--s2)',
                   color: cur ? '#fff' : done ? '#3fae6a' : 'var(--t3)',
-                  border:'1px solid ' + (cur ? 'transparent' : done ? 'rgba(63,174,106,0.4)' : 'var(--br)'),
-                  transition:'all 0.12s' }}>{i + 1}</button>
+                  border:'1px solid ' + (cur ? 'transparent' : done ? 'rgba(63,174,106,0.4)' : 'var(--br2)') }}>{i + 1}</button>
             )
           })}
         </div>
@@ -573,12 +576,14 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
                   <button
                     key={i}
                     onClick={() => setAnswers(a => { const c = [...a]; c[idx] = i; return c })}
+                    aria-pressed={chosen}
+                    data-flat
+                    className={ROW}
                     style={{
                       textAlign:'start', padding:'11px 14px', borderRadius:11,
-                      background: chosen ? 'rgba(224,38,75,0.12)' : 'var(--s3)',
-                      border:'1px solid ' + (chosen ? 'var(--accent)' : 'var(--br)'),
+                      ...(chosen ? { background:'rgba(224,38,75,0.12)', borderColor:'var(--accent)' } : null),
                       color:'var(--t)', cursor:'pointer', fontFamily:'var(--font)',
-                      fontSize:13.5, lineHeight:1.5, display:'flex', alignItems:'flex-start', gap:10, transition:'all 0.12s',
+                      fontSize:13.5, lineHeight:1.5, display:'flex', alignItems:'flex-start', gap:10,
                     }}
                   >
                     <span style={{ flexShrink:0, width:22, height:22, borderRadius:7, marginTop:1, display:'flex', alignItems:'center', justifyContent:'center', fontSize:11, fontWeight:800, background: chosen ? 'var(--accent)' : 'var(--s2)', color: chosen ? 'white' : 'var(--t3)', border:'1px solid ' + (chosen ? 'transparent' : 'var(--br)') }}>
@@ -597,8 +602,8 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
       {confirming && (
         <div role="alert" style={{ padding:'11px 16px', borderTop:'1px solid var(--br)', flexShrink:0, display:'flex', flexWrap:'wrap', alignItems:'center', gap:8, background:'rgba(217,164,65,0.10)' }}>
           <span dir="auto" style={{ flex:'1 1 170px', fontSize:12.5, color:'var(--t2)', lineHeight:1.5 }}>لسه {questions.length - answeredCount} سؤال من غير إجابة. تسلّم برضه؟</span>
-          <button onClick={() => { setConfirming(false); setIdx(Math.max(0, questions.findIndex((x, i) => !isAnswered(x, answers[i])))) }} style={{ padding:'7px 12px', borderRadius:9, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>أكمّل حل</button>
-          <button onClick={submit} style={{ padding:'7px 12px', borderRadius:9, background:'var(--accent)', border:'none', color:'white', cursor:'pointer', fontSize:12, fontWeight:700, fontFamily:'var(--font)' }}>سلّم</button>
+          <button onClick={() => { setConfirming(false); setIdx(Math.max(0, questions.findIndex((x, i) => !isAnswered(x, answers[i])))) }} className="btn-subtle btn-sm">أكمّل حل</button>
+          <button onClick={submit} className="btn-primary btn-sm">سلّم</button>
         </div>
       )}
 
@@ -607,21 +612,25 @@ export function ExamView({ courseSlug, courseName, onExit, active, onClock }: Pr
         <button
           onClick={() => setIdx(i => Math.max(0, i - 1))}
           disabled={idx === 0}
-          style={{ padding:'9px 12px', borderRadius:10, background:'var(--s3)', border:'1px solid var(--br)', color: idx === 0 ? 'var(--t3)' : 'var(--t2)', cursor: idx === 0 ? 'not-allowed' : 'pointer', fontFamily:'var(--font)', fontSize:12.5, display:'flex', alignItems:'center', gap:5 }}
-        ><ArrowLeft size={14} /></button>
+          aria-label="Previous question"
+          className="btn-subtle btn-icon"
+          style={{ width:44, height:44 }}
+        ><ArrowLeft size={17} /></button>
 
-        <div style={{ flex:1, textAlign:'center', fontSize:11.5, color:'var(--t3)' }}>{answeredCount}/{questions.length} answered</div>
+        <div style={{ flex:1, textAlign:'center', fontSize:12, color:'var(--t3)' }}>{answeredCount}/{questions.length} answered</div>
 
         {idx < questions.length - 1 ? (
           <button
             onClick={() => setIdx(i => Math.min(questions.length - 1, i + 1))}
-            style={{ padding:'9px 16px', borderRadius:10, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700, display:'flex', alignItems:'center', gap:5 }}
-          >Next <ArrowRight size={14} /></button>
+            className="btn-subtle btn-sm"
+            style={{ minHeight:44 }}
+          >Next <ArrowRight size={15} /></button>
         ) : (
           <button
             onClick={() => (answeredCount < questions.length ? setConfirming(true) : submit())}
             disabled={saving}
-            style={{ padding:'9px 18px', borderRadius:10, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', border:'none', color:'white', cursor: saving ? 'wait' : 'pointer', opacity: saving ? 0.75 : 1, fontFamily:'var(--font)', fontSize:12.5, fontWeight:700 }}
+            className="btn-primary btn-sm"
+            style={{ minHeight:44, paddingInline:20, ...(saving ? { cursor:'wait', opacity:0.75 } : null) }}
           >{saving ? 'Saving…' : 'Submit'}</button>
         )}
       </div>

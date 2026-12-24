@@ -69,21 +69,15 @@ export function Dropdown({ trigger, items, align = 'right', triggerClassName = '
           role="menu" onKeyDown={onMenuKey}
           style={{
             position: 'absolute', top: 'calc(100% + 6px)', ...(align === 'right' ? { right: 0 } : { left: 0 }),
-            zIndex: Z.dropdown, minWidth: 184, background: 'var(--s2)', border: '1px solid var(--br)',
-            borderRadius: 'var(--r-md)', boxShadow: 'var(--shadow-md)', padding: 5, animation: 'menuIn .14s var(--ease-premium)',
+            zIndex: Z.dropdown, minWidth: 184, background: 'var(--s2)', border: '1px solid var(--br2)',
+            borderRadius: 'var(--r-md)', boxShadow: 'var(--shadow-md)', padding: 6, animation: 'menuIn .14s var(--ease-premium)',
           }}
         >
           {items.map((it, i) => (
             <button
               key={i} ref={el => { itemRefs.current[i] = el }} role="menuitem" type="button" tabIndex={-1}
               onClick={() => { it.onClick(); close() }}
-              style={{ display: 'flex', alignItems: 'center', gap: 9, width: '100%', padding: '9px 11px', borderRadius: 8,
-                background: 'none', border: 'none', color: it.danger ? '#ef4444' : 'var(--t2)', fontSize: 13,
-                fontFamily: 'var(--font)', cursor: 'pointer', textAlign: 'left' }}
-              onFocus={e => { e.currentTarget.style.background = 'var(--s3)'; e.currentTarget.style.color = it.danger ? '#ef4444' : 'var(--t)' }}
-              onBlur={e => { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = it.danger ? '#ef4444' : 'var(--t2)' }}
-              onMouseEnter={e => { e.currentTarget.style.background = 'var(--s3)'; e.currentTarget.style.color = it.danger ? '#ef4444' : 'var(--t)' }}
-              onMouseLeave={e => { if (document.activeElement !== e.currentTarget) { e.currentTarget.style.background = 'none'; e.currentTarget.style.color = it.danger ? '#ef4444' : 'var(--t2)' } }}
+              data-danger={it.danger || undefined} className="menu-item"
             >
               {it.icon}{it.label}
             </button>

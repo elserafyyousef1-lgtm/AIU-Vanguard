@@ -49,7 +49,7 @@ export function FillTableInput({ payload, value, onChange, review, cellResults }
                 const mine = value?.[r]?.[c] ?? ''
                 return (
                   <td key={c} style={{ padding: '5px 8px', borderRight: rb, borderBottom: bb, textAlign: 'center', background: ok ? 'rgba(63,174,106,0.14)' : 'rgba(224,38,75,0.12)', whiteSpace: 'nowrap' }}>
-                    <span style={{ color: ok ? '#3fae6a' : 'var(--accent)', fontWeight: 700 }}>{mine || '—'}</span>
+                    <span style={{ color: ok ? '#3fae6a' : 'var(--accent-text)', fontWeight: 700 }}>{mine || '—'}</span>
                     {!ok && <span style={{ color: '#3fae6a', display: 'block', fontSize: 11 }}>✓ {sol}</span>}
                   </td>
                 )
@@ -58,8 +58,8 @@ export function FillTableInput({ payload, value, onChange, review, cellResults }
                 <td key={c} style={{ padding: '3px 4px', borderRight: rb, borderBottom: bb }}>
                   <input
                     value={value?.[r]?.[c] ?? ''} onChange={e => setCell(r, c, e.target.value)}
-                    spellCheck={false} autoComplete="off"
-                    style={{ width: '100%', minWidth: 44, boxSizing: 'border-box', textAlign: 'center', padding: '5px 4px', borderRadius: 6, border: '1px solid var(--br)', background: 'var(--s3)', color: 'var(--t)', fontFamily: 'var(--font-mono)', fontSize: 13 }}
+                    spellCheck={false} autoComplete="off" aria-label={`${columns[c]}, row ${r + 1}`}
+                    style={{ width: '100%', minWidth: 72, boxSizing: 'border-box', textAlign: 'center', padding: '8px 6px', borderRadius: 8, border: '1px solid var(--br2)', background: 'var(--s3)', color: 'var(--t)', fontFamily: 'var(--font-mono)', fontSize: 13 }}
                   />
                 </td>
               )

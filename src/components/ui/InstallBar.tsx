@@ -33,8 +33,8 @@ export function InstallBar() {
     <div className="install-bar" role="region" aria-label="Install the app">
       <img src="/icon-192.png" alt="" width={30} height={30} />
       <span className="install-text"><b>AIU Vanguard</b><span dir="auto">نزّله برنامج على جهازك</span></span>
-      <button className="install-go" onClick={install}>Install</button>
-      <button className="install-x" onClick={close} aria-label="Close"><X size={15} /></button>
+      <button className="btn-primary btn-sm" style={{ flexShrink: 0 }} onClick={install}>Install</button>
+      <button className="icon-btn" style={{ marginRight: -10 }} onClick={close} aria-label="Close"><X size={16} /></button>
       {steps && <InstallSteps mode={mode} onClose={closeSteps} />}
     </div>
   )

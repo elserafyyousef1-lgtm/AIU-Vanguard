@@ -114,7 +114,7 @@ export function StudentHub({ userId }: { userId: string }) {
   const card = (icon: any, label: string, value: React.ReactNode, color: string, sub?: React.ReactNode) => (
     <Card padding={18}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <div style={{ width: 30, height: 30, borderRadius: 9, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
+        <div style={{ width: 30, height: 30, borderRadius: 9, background: `color-mix(in srgb, ${color} 10%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
         <span style={{ fontSize: 12, color: 'var(--t3)', fontWeight: 600 }}>{label}</span>
       </div>
       <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--t)', letterSpacing: '-0.02em' }}>{value}</div>
@@ -134,16 +134,16 @@ export function StudentHub({ userId }: { userId: string }) {
               background: 'linear-gradient(135deg, rgba(224,38,75,0.07), rgba(139,92,246,0.05))',
               border: '1px solid var(--accent-br)', borderRadius: 13, padding: '13px 16px',
             }}>
-              <BarChart3 size={16} style={{ color: 'var(--accent)' }} />
+              <BarChart3 size={16} style={{ color: 'var(--accent-text)' }} />
               <span style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--t)' }}>
-                Current GPA: <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, color: 'var(--accent)' }}>{gpa.toFixed(2)}</span>
+                Current GPA: <span style={{ fontFamily: 'var(--font-display)', fontSize: 17, color: 'var(--accent-text)' }}>{gpa.toFixed(2)}</span>
               </span>
               <span style={{ fontSize: 12.5, color: 'var(--t3)' }}>
                 {finals.map(f => `${f.course} ${gradePoint(Number(f.final_percent)).l} (${f.final_percent}%)`).join(' · ')}
               </span>
               <span style={{ marginLeft: 'auto' }}>
-                <Button size="sm" variant="subtle" onClick={() => openAI(finals[0]?.course || enrs?.[0]?.course || 'CSE221')}>
-                  <Sparkles size={13} style={{ marginRight: 5 }} /> Ask AI how to improve
+                <Button size="sm" variant="subtle" icon={<Sparkles size={14} />} onClick={() => openAI(finals[0]?.course || enrs?.[0]?.course || 'CSE221')}>
+                  Ask AI how to improve
                 </Button>
               </span>
             </div>
@@ -155,8 +155,8 @@ export function StudentHub({ userId }: { userId: string }) {
               borderRadius: 13, padding: '12px 16px',
             }}>
               <CalendarClock size={15} style={{ color: d.submitted ? '#10b981' : '#f59e0b', flexShrink: 0 }} />
-              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent)' }}>{d.course}</span>
-              <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: 'var(--t)' }}>{d.title}</span>
+              <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-text)' }}>{d.course}</span>
+              <span style={{ flex: 1, minWidth: 130, fontSize: 13.5, fontWeight: 600, color: 'var(--t)' }}>{d.title}</span>
               <span style={{ fontSize: 12, color: d.submitted ? '#10b981' : '#f59e0b', fontWeight: 700 }}>
                 {d.submitted ? 'Submitted ✓' : `Due ${new Date(d.due_at).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}`}
               </span>
@@ -171,28 +171,28 @@ export function StudentHub({ userId }: { userId: string }) {
 
       {/* Stats */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 14, marginBottom: 30 }}>
-        {card(<BookOpen size={15} />, 'Enrolled Courses', enrs ? enrs.length : '—', 'var(--accent)')}
+        {card(<BookOpen size={15} />, 'Enrolled Courses', enrs ? enrs.length : '—', 'var(--accent-text)')}
         {card(<CheckCircle2 size={15} />, 'Completed', completed, '#10b981')}
         {card(<Trophy size={15} />, 'Your Level', <span style={{ color: lvl.color }}>{lvl.label}</span>, lvl.color,
           <span style={{ fontSize: 11.5, color: 'var(--t3)' }}>{rank?.score ?? 0} pts</span>)}
         {card(<BarChart3 size={15} />, 'Your Rank',
           rank ? <>#{rank.rank} <span style={{ fontSize: 13, color: 'var(--t3)', fontWeight: 600 }}>of {rank.total}</span></> : '—',
           '#f59e0b',
-          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 11, color: 'var(--t3)' }}>
-            <EyeOff size={10} /> Only you can see this
+          <span style={{ display: 'inline-flex', alignItems: 'center', gap: 5, fontSize: 11.5, color: 'var(--t3)' }}>
+            <EyeOff size={11} /> Only you can see this
           </span>)}
       </div>
 
       {/* ── Your Learning — the AI mastery profile, surfaced so its value shows even off-chat ── */}
       <div style={{ marginBottom: 30 }}>
         <h2 style={{ fontSize: 18, fontWeight: 700, color: 'var(--t)', marginBottom: 14, display: 'flex', alignItems: 'center', gap: 8 }}>
-          <Brain size={18} style={{ color: 'var(--accent)' }} /> Your Learning
+          <Brain size={18} style={{ color: 'var(--accent-text)' }} /> Your Learning
         </h2>
         {learning && learning.total > 0 ? (
           <Card padding={18}>
             <div style={{ display: 'flex', flexWrap: 'wrap', gap: 26, marginBottom: (trend.length >= 2 || learning.weak.length) ? 16 : 0 }}>
               {lstat(learning.total, 'Questions practiced')}
-              {(() => { const acc = Math.round((learning.correct / learning.total) * 100); return lstat(`${acc}%`, 'Accuracy', acc >= 70 ? '#10b981' : acc >= 40 ? '#f59e0b' : 'var(--accent)') })()}
+              {(() => { const acc = Math.round((learning.correct / learning.total) * 100); return lstat(`${acc}%`, 'Accuracy', acc >= 70 ? '#10b981' : acc >= 40 ? '#f59e0b' : 'var(--accent-text)') })()}
               {lstat(learning.topics_practiced, 'Topics covered')}
             </div>
 
@@ -202,15 +202,17 @@ export function StudentHub({ userId }: { userId: string }) {
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--t3)', fontWeight: 600, marginBottom: 12 }}>
                   <TrendingUp size={13} style={{ color: '#10b981' }} /> Weekly accuracy — last {trend.length} weeks
                 </div>
-                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, height: 52 }}>
+                <div style={{ display: 'flex', alignItems: 'flex-end', gap: 8, minHeight: 52 }}>
                   {trend.map((w, i) => {
                     const acc = w.total ? Math.round((w.correct / w.total) * 100) : 0
                     const col = acc >= 70 ? '#10b981' : acc >= 40 ? '#f59e0b' : 'var(--accent)'
+                    const [day, month] = new Date(w.week_start).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' }).split(' ')
                     return (
                       <div key={i} title={`${acc}% · ${w.correct}/${w.total}`} style={{ flex: 1, display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 5, minWidth: 0 }}>
-                        <span style={{ fontSize: 9.5, fontWeight: 700, color: 'var(--t3)' }}>{acc}%</span>
+                        <span style={{ fontSize: 11, lineHeight: 1.25, fontWeight: 700, color: 'var(--t3)' }}>{acc}%</span>
                         <div style={{ width: '100%', maxWidth: 40, height: Math.max(4, acc * 0.32), background: col, borderRadius: '4px 4px 0 0', transition: 'height 0.3s' }} />
-                        <span style={{ fontSize: 9, color: 'var(--t3)', whiteSpace: 'nowrap' }}>{new Date(w.week_start).toLocaleDateString('en-GB', { day: 'numeric', month: 'short' })}</span>
+                        {/* On a phone the month goes under the day: eight weeks side by side do not fit in one line. */}
+                        <span style={{ fontSize: 11, lineHeight: 1.25, color: 'var(--t3)', textAlign: 'center', whiteSpace: 'nowrap' }}>{day} <span className="block sm:inline">{month}</span></span>
                       </div>
                     )
                   })}
@@ -221,18 +223,16 @@ export function StudentHub({ userId }: { userId: string }) {
             {learning.weak.length > 0 && (
               <div style={{ borderTop: '1px solid var(--br)', paddingTop: 14 }}>
                 <div style={{ display: 'flex', alignItems: 'center', gap: 6, fontSize: 12, color: 'var(--t3)', fontWeight: 600, marginBottom: 10 }}>
-                  <Target size={13} style={{ color: 'var(--accent)' }} /> Focus areas — tap to practice with the AI
+                  <Target size={13} style={{ color: 'var(--accent-text)' }} /> Focus areas — tap to practice with the AI
                 </div>
                 <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8 }}>
                   {learning.weak.map((w, i) => (
-                    <button key={i} onClick={() => openAI(w.course)} title={`Practice ${w.topic} (${w.course})`} style={{
-                      display: 'inline-flex', alignItems: 'center', gap: 7, padding: '6px 11px', borderRadius: 10, cursor: 'pointer',
-                      background: 'var(--s3)', border: '1px solid var(--br)', fontFamily: 'var(--font)',
-                    }}>
-                      <span style={{ fontSize: 10.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{w.course}</span>
-                      <span style={{ fontSize: 12.5, fontWeight: 600, color: 'var(--t)' }}>{w.topic}</span>
-                      <span style={{ fontSize: 10.5, fontWeight: 700, color: '#f59e0b' }}>{Math.round(w.accuracy * 100)}%</span>
-                      <ArrowRight size={12} style={{ color: 'var(--t3)' }} />
+                    <button key={i} onClick={() => openAI(w.course)} title={`Practice ${w.topic} (${w.course})`} className="chip"
+                      style={{ maxWidth: '100%', whiteSpace: 'normal', borderRadius: 20, textAlign: 'start' }}>
+                      <span style={{ fontSize: 11.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{w.course}</span>
+                      <span style={{ fontSize: 13, fontWeight: 600, color: 'var(--t)', minWidth: 0 }}>{w.topic}</span>
+                      <span style={{ fontSize: 11.5, fontWeight: 700, color: '#f59e0b' }}>{Math.round(w.accuracy * 100)}%</span>
+                      <ArrowRight size={12} style={{ color: 'var(--t3)', flexShrink: 0 }} />
                     </button>
                   ))}
                 </div>
@@ -242,14 +242,14 @@ export function StudentHub({ userId }: { userId: string }) {
         ) : (
           <Card padding={22}>
             <div style={{ textAlign: 'center', display: 'flex', flexDirection: 'column', alignItems: 'center', gap: 10 }}>
-              <div style={{ width: 44, height: 44, borderRadius: 13, background: 'linear-gradient(135deg, rgba(224,38,75,0.16), rgba(139,92,246,0.16))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)' }}>
+              <div style={{ width: 44, height: 44, borderRadius: 13, background: 'linear-gradient(135deg, rgba(224,38,75,0.16), rgba(139,92,246,0.16))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-text)' }}>
                 <Sparkles size={20} />
               </div>
-              <p style={{ color: 'var(--t3)', fontSize: 13.5, lineHeight: 1.6, maxWidth: 340 }}>
+              <p dir="auto" style={{ color: 'var(--t2)', fontSize: 14, lineHeight: 1.7, maxWidth: 340 }}>
                 ذاكر مع الـ AI Tutor — خُد كويز سريع أو امتحان، ونقط ضعفك وتقدّمك ودقّتك هتظهرلك هنا وتفضل محفوظة.
               </p>
-              <Button size="sm" onClick={() => openAI(enrs?.[0]?.course || 'CSE221')} iconRight={<ArrowRight size={14} />}>
-                <Sparkles size={13} style={{ marginRight: 5 }} /> جرّب كويز
+              <Button size="sm" onClick={() => openAI(enrs?.[0]?.course || 'CSE221')} icon={<Sparkles size={14} />} iconRight={<ArrowRight size={14} />}>
+                جرّب كويز
               </Button>
             </div>
           </Card>
@@ -279,15 +279,15 @@ export function StudentHub({ userId }: { userId: string }) {
               display: 'flex', alignItems: 'center', gap: 13, flexWrap: 'wrap',
               background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 13, padding: '13px 16px',
             }}>
-              <BookOpen size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <BookOpen size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 130 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{e.course}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{e.course}</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--t)' }}>{titles[e.course] || e.course}</div>
               </div>
               {e.completed ? (
                 <span style={pill('#10b981')}><CheckCircle2 size={11} /> Completed</span>
               ) : editable(e) ? (
-                <span style={pill('var(--accent)')}><Clock size={11} /> Editable {hoursLeft(e)}h</span>
+                <span style={pill('var(--t2)')}><Clock size={11} /> Editable {hoursLeft(e)}h</span>
               ) : (
                 <span style={pill('var(--t3)')}><Lock size={10} /> Enrolled</span>
               )}
@@ -302,7 +302,7 @@ export function StudentHub({ userId }: { userId: string }) {
 
 const pill = (color: string): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px',
-  borderRadius: 8, border: `1px solid ${color}`, color, fontSize: 11, fontWeight: 700,
+  borderRadius: 8, border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`, color, fontSize: 11.5, fontWeight: 700,
 })
 
 // A compact "big number + label" stat used in the Your Learning card.

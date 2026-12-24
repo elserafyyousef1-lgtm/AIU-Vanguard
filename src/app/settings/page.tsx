@@ -205,12 +205,13 @@ export default function SettingsPage() {
     </div>
   )
 
-  const field = (label: string, icon: any, value: string, set: (v: string) => void, placeholder: string, hint?: string) => (
+  const field = (id: string, label: string, icon: any, value: string, set: (v: string) => void, placeholder: string, hint?: string) => (
     <div style={{ marginBottom: 18 }}>
-      <label style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--t3)', marginBottom: 8 }}>
+      <label htmlFor={id} style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 12.5, fontWeight: 700, letterSpacing: '0.05em', textTransform: 'uppercase', color: 'var(--t3)', marginBottom: 8 }}>
         {icon} {label}
       </label>
       <input
+        id={id}
         value={value}
         onChange={e => set(e.target.value)}
         placeholder={placeholder}
@@ -226,17 +227,18 @@ export default function SettingsPage() {
   )
 
   // Toggle row — settings persist instantly (updateSettings writes to profiles.settings).
+  // A label, so a press anywhere on the row turns the switch.
   const toggleRow = (label: string, desc: string, icon: any, on: boolean, onToggle: () => void) => (
-    <div style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0' }}>
-      <span style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: on ? 'var(--accent)' : 'var(--t3)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{icon}</span>
-      <div style={{ flex: 1, minWidth: 0 }}>
-        <div style={{ fontSize: 14, fontWeight: 600, color: 'var(--t)' }}>{label}</div>
-        <div style={{ fontSize: 12, color: 'var(--t3)', lineHeight: 1.4 }}>{desc}</div>
-      </div>
-      <button onClick={onToggle} aria-pressed={on} aria-label={label} style={{ width: 44, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', flexShrink: 0, background: on ? 'var(--accent)' : 'var(--s4)', position: 'relative', transition: 'background .2s' }}>
-        <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: '#fff', transition: 'left .2s' }} />
+    <label style={{ display: 'flex', alignItems: 'center', gap: 12, padding: '11px 0', cursor: 'pointer' }}>
+      <span style={{ width: 34, height: 34, borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: on ? 'var(--accent-text)' : 'var(--t3)', display: 'flex', alignItems: 'center', justifyContent: 'center', flexShrink: 0 }}>{icon}</span>
+      <span style={{ flex: 1, minWidth: 0 }}>
+        <span style={{ display: 'block', fontSize: 14, fontWeight: 600, color: 'var(--t)' }}>{label}</span>
+        <span style={{ display: 'block', fontSize: 12, color: 'var(--t3)', lineHeight: 1.4 }}>{desc}</span>
+      </span>
+      <button type="button" role="switch" onClick={onToggle} aria-checked={on} aria-label={label} style={{ width: 44, height: 26, borderRadius: 999, border: 'none', cursor: 'pointer', flexShrink: 0, background: on ? 'var(--accent)' : 'rgba(244,243,246,.22)', position: 'relative', transition: 'background-color .2s, scale .16s, filter .16s' }}>
+        <span style={{ position: 'absolute', top: 3, left: on ? 21 : 3, width: 20, height: 20, borderRadius: '50%', background: on ? '#fff' : '#d8d7de', transition: 'left .2s, background-color .2s' }} />
       </button>
-    </div>
+    </label>
   )
 
   const handleLogout = async () => { await supabase.auth.signOut(); toast.success('Logged out'); router.push('/'); router.refresh() }
@@ -265,8 +267,8 @@ export default function SettingsPage() {
 
         <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginBottom: 18 }}>
           <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--t)', marginBottom: 18 }}>Profile</h2>
-          {field('Full name', <User size={13} />, fullName, setFullName, 'Your full name')}
-          {field('Nickname', <AtSign size={13} />, nickname, setNickname, 'e.g. The Survivor', 'Shown subtly under your name on your profile. Optional.')}
+          {field('full-name', 'Full name', <User size={13} />, fullName, setFullName, 'Your full name')}
+          {field('nickname', 'Nickname', <AtSign size={13} />, nickname, setNickname, 'e.g. The Survivor', 'Shown subtly under your name on your profile. Optional.')}
         </section>
 
         <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginBottom: 22 }}>
@@ -275,8 +277,8 @@ export default function SettingsPage() {
           {contactFailed ? (
             <p style={{ fontSize: 13.5, color: 'var(--t2)', lineHeight: 1.6 }}>Your phone and email could not be loaded. Reload the page to see or change them.</p>
           ) : (<>
-          {field('Phone', <Phone size={13} />, phone, setPhone, '+20 1X XXX XXXX')}
-          {field('Email', <Mail size={13} />, contactEmail, setContactEmail, 'you@gmail.com', 'Signed up with a student ID? Add your email here so you can receive notifications.')}
+          {field('phone', 'Phone', <Phone size={13} />, phone, setPhone, '+20 1X XXX XXXX')}
+          {field('contact-email', 'Email', <Mail size={13} />, contactEmail, setContactEmail, 'you@gmail.com', 'Signed up with a student ID? Add your email here so you can receive notifications.')}
           </>)}
         </section>
 
@@ -296,10 +298,10 @@ export default function SettingsPage() {
             {g ? (<>
               <span style={{ fontSize: 12.5, fontWeight: 700, color: 'var(--accent-green)', flexShrink: 0 }}>✓ Connected</span>
               {identities.length > 1 && dropping !== g.identity_id && (
-                <button onClick={() => { setDropPw(''); setDropping(g.identity_id) }} disabled={dropBusy} style={{ padding: '7px 12px', borderRadius: 10, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)', flexShrink: 0 }}>Disconnect</button>
+                <button onClick={() => { setDropPw(''); setDropping(g.identity_id) }} disabled={dropBusy} className="btn-ghost btn-sm" style={{ flexShrink: 0 }}>Disconnect</button>
               )}
             </>) : (
-              <button onClick={connectGoogle} disabled={linking} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: linking ? 'wait' : 'pointer', fontFamily: 'var(--font)', flexShrink: 0 }}>
+              <button onClick={connectGoogle} disabled={linking} className="btn-primary btn-sm" style={{ flexShrink: 0, cursor: linking ? 'wait' : undefined }}>
                 {linking ? <Loader2 size={14} className="animate-spin" /> : null} Connect
               </button>
             )}
@@ -315,10 +317,10 @@ export default function SettingsPage() {
                   style={{ width: '100%', boxSizing: 'border-box', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 10, padding: '10px 12px', color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)', outline: 'none', marginBottom: 10 }} />
               </>}
               <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-                <button type="submit" disabled={dropBusy} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 16px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: dropBusy ? 'wait' : 'pointer', fontFamily: 'var(--font)' }}>
+                <button type="submit" disabled={dropBusy} className="btn-primary btn-sm" style={{ cursor: dropBusy ? 'wait' : undefined }}>
                   {dropBusy && <Loader2 size={14} className="animate-spin" />} Disconnect
                 </button>
-                <button type="button" disabled={dropBusy} onClick={() => { setDropPw(''); setDropping(null) }} style={{ padding: '9px 14px', borderRadius: 10, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }}>Cancel</button>
+                <button type="button" disabled={dropBusy} onClick={() => { setDropPw(''); setDropping(null) }} className="btn-ghost btn-sm">Cancel</button>
               </div>
             </form>
           )}
@@ -347,11 +349,8 @@ export default function SettingsPage() {
         <button
           onClick={save}
           disabled={saving}
-          style={{
-            display: 'flex', alignItems: 'center', gap: 8, padding: '11px 26px',
-            borderRadius: 12, background: 'var(--accent)', color: 'white',
-            border: 'none', fontSize: 14, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)',
-          }}
+          className="btn-primary"
+          style={{ display: 'flex' }}
         >{saving ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} Save changes</button>
 
         {/* Below "Save changes" on purpose: the password has its own button and is not part of that save. */}
@@ -370,10 +369,10 @@ export default function SettingsPage() {
               {pwField('new-password', 'New password', newPw, setNewPw, 'new-password', 'At least 8 characters.')}
               {pwField('new-password-repeat', 'New password again', newPw2, setNewPw2, 'new-password')}
               <div style={{ display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
-                <button type="submit" disabled={changingPw} style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '11px 22px', borderRadius: 12, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 14, fontWeight: 700, cursor: changingPw ? 'wait' : 'pointer', fontFamily: 'var(--font)' }}>
+                <button type="submit" disabled={changingPw} className="btn-primary" style={{ cursor: changingPw ? 'wait' : undefined }}>
                   {changingPw ? <Loader2 size={15} className="animate-spin" /> : <Lock size={15} />} Change password
                 </button>
-                <button type="button" onClick={() => setShowPw(v => !v)} aria-pressed={showPw} style={{ display: 'inline-flex', alignItems: 'center', gap: 7, padding: '11px 14px', borderRadius: 12, background: 'none', color: 'var(--t2)', border: '1px solid var(--br)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }}>
+                <button type="button" onClick={() => setShowPw(v => !v)} aria-pressed={showPw} className="btn-ghost">
                   {showPw ? <EyeOff size={15} /> : <Eye size={15} />} {showPw ? 'Hide passwords' : 'Show passwords'}
                 </button>
               </div>

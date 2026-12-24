@@ -18,6 +18,7 @@ import { useAuth } from '@/hooks/useAuth'
 import { SiteNav } from '@/components/layout/SiteNav'
 import { playSound } from '@/lib/sound'
 import { AccountAccess } from '@/components/admin/AccountAccess'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
 import toast from 'react-hot-toast'
 import {
   Loader2, Shield, Search, ChevronDown, ChevronUp,
@@ -61,6 +62,7 @@ export default function PeoplePage() {
   const [draftRole, setDraftRole] = useState<string>('master')
   const [raiseRole, setRaiseRole] = useState(false)   // also raise a student's global role when assigning
   const [err, setErr] = useState<string | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
 
   // Guard
   useEffect(() => {
@@ -209,7 +211,7 @@ export default function PeoplePage() {
             {err}
           </div>
           <div style={{ marginTop: 20 }}>
-            <Link href="/dashboard" style={{ color: 'var(--accent)', fontSize: 14, textDecoration: 'none' }}>← Back to dashboard</Link>
+            <Link href="/dashboard" className="btn-link" style={{ marginLeft: -6 }}>← Back to dashboard</Link>
           </div>
         </main>
       </div>
@@ -222,8 +224,8 @@ export default function PeoplePage() {
       <main style={{ maxWidth: 1040, margin: '0 auto', padding: '40px 20px 80px' }}>
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, marginBottom: 8 }}>
-          <Shield size={20} style={{ color: 'var(--accent)' }} />
-          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
+          <Shield size={20} style={{ color: 'var(--accent-text)' }} />
+          <span style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-text)', letterSpacing: '0.1em', textTransform: 'uppercase' }}>
             Control Center
           </span>
         </div>
@@ -248,13 +250,14 @@ export default function PeoplePage() {
 
         {/* Search */}
         <div style={{ position: 'relative', marginBottom: 18 }}>
-          <Search size={15} style={{ position: 'absolute', left: 13, top: 12, color: 'var(--t3)' }} />
+          <Search size={15} style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)', pointerEvents: 'none' }} />
           <input
             value={search}
             onChange={e => setSearch(e.target.value)}
             placeholder="Search by name or ID..."
+            aria-label="Search by name or ID"
             style={{
-              width: '100%', boxSizing: 'border-box', padding: '11px 13px 11px 38px',
+              display: 'block', width: '100%', boxSizing: 'border-box', padding: '11px 13px 11px 38px',
               borderRadius: 11, background: 'var(--s2)', border: '1px solid var(--br)',
               color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)', outline: 'none',
             }}
@@ -314,8 +317,9 @@ export default function PeoplePage() {
                       <select
                         value={p.role}
                         onChange={e => changeRole(p.id, e.target.value as UserRole)}
+                        aria-label={`Role of ${p.full_name}`}
                         style={{
-                          padding: '7px 10px', borderRadius: 9, background: 'var(--s3)',
+                          minHeight: 38, padding: '7px 10px', borderRadius: 10, background: 'var(--s3)',
                           border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13,
                           fontFamily: 'var(--font)', cursor: 'pointer', outline: 'none',
                         }}
@@ -332,11 +336,9 @@ export default function PeoplePage() {
                     <button
                       onClick={() => { setExpanded(isOpen ? null : p.id); setDraftRole('master'); setRaiseRole(false); if (courses[0]) setDraftCourse(courses[0].code) }}
                       title={isOwner ? 'Courses and signing in' : 'Course assignments'}
-                      style={{
-                        display: 'flex', alignItems: 'center', gap: 5, padding: '7px 11px', borderRadius: 9,
-                        background: isOpen ? 'rgba(224,38,75,0.1)' : 'var(--s3)',
-                        border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 12, fontWeight: 600, cursor: 'pointer',
-                      }}
+                      aria-label={`${isOwner ? 'Courses and signing in' : 'Course assignments'}, ${mine.length}`} aria-expanded={isOpen}
+                      className="btn-subtle btn-sm"
+                      style={{ gap: 6, color: 'var(--t2)', ...(isOpen ? { background: 'rgba(224,38,75,0.1)' } : null) }}
                     >
                       <BookOpen size={13} /> {mine.length}
                       {isOpen ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
@@ -362,10 +364,8 @@ export default function PeoplePage() {
                               }}>
                                 <span style={{ fontFamily: 'var(--font-mono)', fontWeight: 800, fontSize: 12, color: col }}>{a.course}</span>
                                 <span style={{ fontSize: 11, color: 'var(--t3)' }}>{a.role_in_course}</span>
-                                <button onClick={() => removeAssignment(a)} title="Remove" style={{
-                                  display: 'flex', width: 17, height: 17, borderRadius: 5, alignItems: 'center', justifyContent: 'center',
-                                  background: 'transparent', border: 'none', color: 'var(--t3)', cursor: 'pointer',
-                                }}><X size={12} /></button>
+                                <button title="Remove" aria-label={`Remove from ${a.course}`} className="icon-btn" style={{ width: 38, height: 38, margin: '-6px -7px -6px -5px' }}
+                                  onClick={() => setAsk({ title: `Remove from ${a.course}?`, text: `${p.full_name} will no longer be ${a.role_in_course} in this course.`, yes: 'Remove', run: () => removeAssignment(a) })}><X size={15} /></button>
                               </span>
                             )
                           })}
@@ -377,23 +377,19 @@ export default function PeoplePage() {
                         <p style={{ fontSize: 12.5, color: 'var(--t3)' }}>Add courses first to assign people.</p>
                       ) : (
                         <div style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
-                          <select value={draftCourse} onChange={e => setDraftCourse(e.target.value)} style={selStyle}>
+                          <select value={draftCourse} onChange={e => setDraftCourse(e.target.value)} aria-label="Course" style={selStyle}>
                             {courses.map(c => <option key={c.code} value={c.code}>{c.code} — {c.title}</option>)}
                           </select>
-                          <select value={draftRole} onChange={e => setDraftRole(e.target.value)} style={selStyle}>
+                          <select value={draftRole} onChange={e => setDraftRole(e.target.value)} aria-label="Role in the course" style={selStyle}>
                             {COURSE_ROLES.map(r => <option key={r} value={r}>{r}</option>)}
                           </select>
-                          <button onClick={() => addAssignment(p)} style={{
-                            display: 'flex', alignItems: 'center', gap: 6, padding: '9px 16px', borderRadius: 9,
-                            background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700,
-                            cursor: 'pointer', fontFamily: 'var(--font)',
-                          }}><Plus size={14} /> Assign</button>
+                          <button onClick={() => addAssignment(p)} className="btn-primary btn-sm"><Plus size={14} /> Assign</button>
                         </div>
                       )}
                       {/* The site hides the teaching tools from anyone whose global role is student */}
                       {p.role === 'student' && courses.length > 0 && (
-                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 8, marginTop: 10, fontSize: 12.5, color: 'var(--t2)', cursor: 'pointer' }}>
-                          <input type="checkbox" checked={raiseRole} onChange={e => setRaiseRole(e.target.checked)} style={{ marginTop: 2, accentColor: 'var(--accent)' }} />
+                        <label style={{ display: 'flex', alignItems: 'flex-start', gap: 9, marginTop: 4, padding: '6px 0', fontSize: 12.5, color: 'var(--t2)', cursor: 'pointer' }}>
+                          <input type="checkbox" checked={raiseRole} onChange={e => setRaiseRole(e.target.checked)} style={{ width: 16, height: 16, flexShrink: 0, marginTop: 2, accentColor: 'var(--accent)' }} />
                           <span>Also change their role from student to {draftRole}. Without this, the teaching tools will not appear for them.</span>
                         </label>
                       )}
@@ -416,29 +412,25 @@ export default function PeoplePage() {
         )}
 
         <div style={{ marginTop: 26 }}>
-          <Link href="/dashboard" style={{ color: 'var(--accent)', fontSize: 14, textDecoration: 'none' }}>
+          <Link href="/dashboard" className="btn-link" style={{ marginLeft: -6 }}>
             ← Back to dashboard
           </Link>
         </div>
       </main>
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   )
 }
 
 const selStyle: React.CSSProperties = {
-  padding: '9px 11px', borderRadius: 9, background: 'var(--s3)', border: '1px solid var(--br)',
+  minHeight: 38, padding: '8px 11px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)',
   color: 'var(--t)', fontSize: 13, fontFamily: 'var(--font)', cursor: 'pointer', outline: 'none', maxWidth: 240,
 }
 
 function Chip({ active, color, onClick, children }: { active: boolean; color: string; onClick: () => void; children: React.ReactNode }) {
   return (
-    <button onClick={onClick} style={{
-      padding: '6px 13px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-      fontFamily: 'var(--font)', textTransform: 'capitalize',
-      background: active ? color : 'var(--s2)',
-      color: active ? (color === 'var(--t3)' ? 'var(--t)' : 'white') : 'var(--t2)',
-      border: active ? `1px solid ${color}` : '1px solid var(--br)',
-    }}>
+    <button onClick={onClick} className="chip" aria-pressed={active}
+      style={{ textTransform: 'capitalize', ...(active ? { background: `color-mix(in srgb, ${color} 18%, var(--s2))`, borderColor: color } : null) }}>
       {children}
     </button>
   )

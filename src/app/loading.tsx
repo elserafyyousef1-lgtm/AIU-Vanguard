@@ -26,7 +26,7 @@ export default function Loading() {
 
   return (
     <div style={{ minHeight: '70vh', display: 'flex', flexDirection: 'column', alignItems: 'center', justifyContent: 'center', gap: 14, padding: 24 }}>
-      <Loader2 size={30} className="animate-spin" style={{ color: 'var(--accent)' }} />
+      <Loader2 size={30} className="animate-spin" style={{ color: 'var(--accent-text)' }} />
       <div style={{ fontFamily: 'var(--font-mono)', fontSize: 13, color: slow ? '#ff5a72' : 'var(--t3)' }}>
         Loading… {s.toFixed(1)}s
       </div>

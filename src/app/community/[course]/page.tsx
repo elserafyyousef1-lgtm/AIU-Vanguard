@@ -30,7 +30,7 @@ export default function CourseCommunityPage() {
   return (
     <div style={{ minHeight:'100dvh', background:'var(--bg)' }}>
       {status === 'loading' ? <SiteNavView active="/community" loading /> : <SiteNav active="/community" />}
-      <main style={{ maxWidth:680, margin:'0 auto', padding:'80px 20px', textAlign:'center', color:'var(--t3)' }}>
+      <main style={{ position:'relative', zIndex:1, maxWidth:680, margin:'0 auto', padding:'80px 20px', textAlign:'center', fontSize:15, color:'var(--t2)' }}>
         {status === 'loading' ? (
           <Loader2 size={20} className="animate-spin" style={{ margin:'0 auto' }} />
         ) : (
@@ -38,7 +38,7 @@ export default function CourseCommunityPage() {
             <p style={{ marginBottom:16 }}>
               {status === 'missing' ? 'This course community doesn’t exist.' : 'Couldn’t load this course community. Check your connection, then reload the page.'}
             </p>
-            <Link href="/community" style={{ padding:'8px 16px', borderRadius:10, background:'var(--accent)', color:'white', textDecoration:'none', fontSize:13, fontWeight:700 }}>Back to Community</Link>
+            <Link href="/community" className="btn-primary btn-sm">Back to Community</Link>
           </>
         )}
       </main>

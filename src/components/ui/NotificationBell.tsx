@@ -19,7 +19,7 @@ import { useUniversityOpen } from '@/lib/university'
 import {
   type Notif, getNotifications, isBadgeSeen, markBadgeSeen, notificationsLoaded,
   subscribeNotifications, ensureNotifications, reloadNotifications, removeNotificationLocal,
-  hasOlderNotifications, loadOlderNotifications, voiceKey, freshWelcome,
+  hasOlderNotifications, loadOlderNotifications, voiceKey, freshWelcome, onScreen,
 } from '@/lib/notificationStore'
 import { Skeleton } from '@/components/ui/Skeleton'
 import { NightSky } from '@/components/ui/NightSky'
@@ -149,7 +149,7 @@ export function NotificationBell() {
   const others = items.filter(n => n.type !== 'system_update' || n === update)
   const shown = update && !update.read_at ? [update, ...others.filter(n => n !== update)] : others
   const unreadItems = shown.filter(n => !n.read_at).length
-  const badge = isBadgeSeen() ? 0 : unreadItems
+  const badge = isBadgeSeen() ? 0 : shown.filter(n => !n.read_at && !onScreen(n)).length   // not the chat being read right now
   const university = useUniversityOpen(open && !!update)
 
   useEffect(() => {
@@ -289,7 +289,7 @@ export function NotificationBell() {
     <div ref={wrapRef} style={{ position: 'relative' }}>
       <button
         onClick={toggle}
-        aria-label="Notifications"
+        aria-label="Notifications" aria-expanded={open}
         className={shake ? 'bell-shake' : ''}
         style={{
           position: 'relative', width: 38, height: 38, borderRadius: 10,
@@ -319,7 +319,7 @@ export function NotificationBell() {
           <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--br)', position: 'sticky', top: 0, background: 'var(--s2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 1 }}>
             <span style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14 }}>Notifications</span>
             {unreadItems > 0 && (
-              <button onClick={markAllRead} style={{ background: 'none', border: 'none', color: 'var(--accent)', cursor: 'pointer', fontSize: 12, fontWeight: 700, fontFamily: 'var(--font)', padding: 0 }}>
+              <button onClick={markAllRead} className="btn-link" style={{ margin: '-10px -6px', fontSize: 12.5 }}>
                 Mark all read
               </button>
             )}
@@ -350,18 +350,23 @@ export function NotificationBell() {
                 <div className="nf-foot">
                   <button className="nf-go">{UPDATE.open} <ArrowLeft size={13} /></button>
                   <time dir="ltr">{relTime(n.created_at)}</time>
-                  <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" className="notif-del"
-                    style={{ background: 'none', border: 'none', color: '#c3bfe6', cursor: 'pointer', padding: 4, display: 'flex', marginInlineStart: 'auto' }}><Trash2 size={13} /></button>
+                  <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" aria-label="Delete notification" className="notif-del"
+                    style={{ background: 'none', border: 'none', color: '#c3bfe6', cursor: 'pointer', padding: 12, marginBlock: -8, marginInlineStart: 'auto', marginInlineEnd: -8, display: 'flex', borderRadius: 10, opacity: 0.75 }}><Trash2 size={15} /></button>
                 </div>
               </div>
             </div>
           ) : (
             <div
               key={n.id}
+              role="button" tabIndex={0}
               onClick={() => openNotif(n)}
+              onKeyDown={e => {
+                if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return   // the trash button answers for itself
+                e.preventDefault(); void openNotif(n)
+              }}
               style={{
                 display: 'flex', alignItems: 'flex-start', gap: 11, width: '100%',
-                padding: '12px 16px', textAlign: 'left', cursor: 'pointer',
+                padding: '12px 16px', textAlign: 'left', cursor: 'pointer', outlineOffset: -2,
                 background: n.read_at ? 'transparent' : 'var(--accent-bg, rgba(224,38,75,0.08))',
                 borderBottom: '1px solid var(--br)',
               }}
@@ -392,18 +397,18 @@ export function NotificationBell() {
               )}
               <button
                 onClick={(e) => deleteNotif(e, n)}
-                title="Delete notification"
+                title="Delete notification" aria-label="Delete notification"
                 className="notif-del"
                 style={{
                   background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer',
-                  padding: 4, display: 'flex', flexShrink: 0, marginTop: 4,
+                  padding: 12, margin: '-4px -8px -8px', display: 'flex', flexShrink: 0, borderRadius: 10,
                 }}
-              ><Trash2 size={13} /></button>
+              ><Trash2 size={15} /></button>
             </div>
           ))}
           {notificationsLoaded() && hasOlderNotifications() && (
             <button disabled={older} onClick={async () => { setOlder(true); await loadOlderNotifications(); setOlder(false) }}
-              style={{ display: 'block', width: '100%', padding: 13, background: 'none', border: 'none', color: 'var(--accent)', fontSize: 13, fontWeight: 700, fontFamily: 'var(--font)', cursor: 'pointer' }}>
+              data-flat className="btn-link" style={{ width: '100%', justifyContent: 'center', padding: 12, opacity: 1, outlineOffset: -2 }}>
               {older ? 'Loading…' : 'Show older'}
             </button>
           )}
@@ -425,9 +430,7 @@ export function NotificationBell() {
           75% { transform: rotate(4deg); }
           90% { transform: rotate(-2deg); }
         }
-        .notif-del { opacity: 0.35; transition: opacity 0.15s; }
-        .notif-del:hover { opacity: 1; color: var(--accent-red, #ef4444) !important; }
-        @media (hover: none) { .notif-del { opacity: 0.6; } }
+        @media (hover: hover) { .notif-del:hover { opacity: 1 !important; color: var(--accent-red, #ef4444) !important; } }
         .bell-shake {
           animation: bellShake 0.6s ease-in-out;
           transform-origin: 50% 4px;

@@ -8,7 +8,7 @@ import Link from 'next/link'
 import { Z } from '@/lib/z'
 
 const FEATURES = [
-  { icon: BookOpen, color: 'var(--accent)', title: 'Courses & Modules', desc: 'Lectures, files, videos & assignments — organised by week' },
+  { icon: BookOpen, color: 'var(--accent-text)', title: 'Courses & Modules', desc: 'Lectures, files, videos & assignments — organised by week' },
   { icon: Sparkles, color: 'var(--accent-2)', title: 'AI Tutor ✦', desc: 'Bilingual AI trained on your own course materials' },
   { icon: Users, color: 'var(--accent-green)', title: 'Student Community', desc: 'Post, share & connect with your batch' },
   { icon: BarChart3, color: 'var(--accent-yellow)', title: 'Grades & Progress', desc: 'Track assignments, grades & where you stand' },
@@ -30,25 +30,22 @@ export function WelcomeModal() {
   if (!visible) return null
 
   return (
+    // The card is centred by its own margin: on a short phone it then scrolls instead of losing its top and the X.
     <div
       style={{
         position: 'fixed', inset: 0, zIndex: Z.modal,
         background: 'rgba(0,0,0,0.7)', backdropFilter: 'blur(8px)',
-        display: 'flex', alignItems: 'center', justifyContent: 'center',
+        display: 'flex', alignItems: 'flex-start', justifyContent: 'center', overflowY: 'auto',
         padding: 20, animation: 'fadeIn 0.3s var(--ease-out)',
       }}
       onClick={(e) => e.target === e.currentTarget && close()}
     >
       <div style={{
-        width: 'min(480px, 100%)', background: 'var(--s2)', border: '1px solid var(--accent-br)',
+        width: 'min(480px, 100%)', margin: 'auto', background: 'var(--s2)', border: '1px solid var(--accent-br)',
         borderRadius: 24, padding: '36px 32px', position: 'relative',
         animation: 'scaleIn 0.3s var(--ease-spring)', boxShadow: 'var(--shadow-lg)',
       }}>
-        <button onClick={close} aria-label="Close" style={{
-          position: 'absolute', top: 16, right: 16, width: 32, height: 32, borderRadius: 9,
-          background: 'var(--s3)', border: 'none', color: 'var(--t2)', cursor: 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-        }}><X size={14} /></button>
+        <button onClick={close} aria-label="Close" className="icon-btn" style={{ position: 'absolute', top: 12, right: 12 }}><X size={18} /></button>
 
         {/* Crimson glow */}
         <div style={{
@@ -65,7 +62,7 @@ export function WelcomeModal() {
             display: 'flex', alignItems: 'center', justifyContent: 'center',
             margin: '0 auto 16px', fontSize: 24, boxShadow: 'var(--shadow-crimson)',
           }}>🎓</div>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10, color: 'var(--accent-2)', letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: 8 }}>Welcome to</div>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-2)', letterSpacing: '0.18em', textTransform: 'uppercase', marginBottom: 8 }}>Welcome to</div>
           <h2 style={{ fontFamily: 'var(--font-display)', fontSize: 28, fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--t)', lineHeight: 1.15 }}>
             AIU <span style={{ color: 'var(--accent-2)' }}>Vanguard</span>
           </h2>
@@ -89,12 +86,12 @@ export function WelcomeModal() {
           ))}
         </div>
 
-        {/* CTAs */}
-        <div style={{ display: 'flex', gap: 10 }}>
-          <Link href="/courses" onClick={close} className="btn-primary" style={{ flex: 1, justifyContent: 'center' }}>
+        {/* CTAs — side by side; on a narrow phone each takes its own line */}
+        <div style={{ display: 'flex', flexWrap: 'wrap', gap: 10 }}>
+          <Link href="/courses" onClick={close} className="btn-primary" style={{ flex: '100 1 auto' }}>
             Start exploring →
           </Link>
-          <button onClick={close} className="btn-subtle">Maybe later</button>
+          <button onClick={close} className="btn-subtle" style={{ flex: '1 1 auto' }}>Maybe later</button>
         </div>
       </div>
     </div>

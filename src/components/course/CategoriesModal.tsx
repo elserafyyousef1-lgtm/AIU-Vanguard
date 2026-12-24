@@ -66,7 +66,7 @@ export function CategoriesModal({ courseId, onClose, onSaved }: { courseId: stri
       <div onClick={e => e.stopPropagation()} style={sheet}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
           <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--t)' }}>Grade Categories &amp; Weights</h2>
-          <button onClick={onClose} style={iconBtn}><X size={18} /></button>
+          <button onClick={onClose} className="icon-btn" style={{ margin: '-4px -8px -4px 0' }} aria-label="Close"><X size={18} /></button>
         </div>
         <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 16, lineHeight: 1.6 }}>
           Each category groups assignments and carries a weight. The final grade is the weighted average of the categories
@@ -84,31 +84,33 @@ export function CategoriesModal({ courseId, onClose, onSaved }: { courseId: stri
                 </div>
               )}
               {cats.map((c, i) => (
-                <div key={c.id || `new-${i}`} style={{ display: 'flex', gap: 8, alignItems: 'center' }}>
+                <div key={c.id || `new-${i}`} style={{ display: 'flex', flexWrap: 'wrap', gap: 8, alignItems: 'center' }}>
                   <input
                     value={c.name}
                     onChange={e => update(i, { name: e.target.value })}
-                    placeholder="e.g. Quizzes"
-                    style={{ ...field, flex: 1 }}
+                    placeholder="e.g. Quizzes" aria-label="Category name"
+                    style={{ ...field, flex: '1 1 150px', minWidth: 0 }}
                   />
                   <div style={{ position: 'relative', width: 96, flexShrink: 0 }}>
                     <input
-                      type="number" min={0} max={100} step="0.5"
+                      type="number" min={0} max={100} step="0.5" aria-label="Weight in percent"
                       value={c.weight_percent}
                       onChange={e => update(i, { weight_percent: e.target.value === '' ? 0 : Number(e.target.value) })}
                       style={{ ...field, width: '100%', boxSizing: 'border-box', paddingRight: 26, textAlign: 'right' }}
                     />
-                    <span style={{ position: 'absolute', right: 10, top: 9, color: 'var(--t3)', fontSize: 13 }}>%</span>
+                    <span style={{ position: 'absolute', right: 10, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)', fontSize: 13 }}>%</span>
                   </div>
-                  <button onClick={() => saveRow(i)} disabled={busy === i} title="Save" style={{ ...iconBtn, color: '#10b981' }}>
-                    {busy === i ? <Loader2 size={15} className="animate-spin" /> : <Check size={16} />}
-                  </button>
-                  <button onClick={() => delRow(i)} disabled={busy === i} title="Delete" style={{ ...iconBtn, color: '#ef4444' }}><Trash2 size={14} /></button>
+                  <div style={{ display: 'flex', gap: 12, marginInlineStart: 'auto' }}>
+                    <button onClick={() => saveRow(i)} disabled={busy === i} title="Save" aria-label="Save category" className="btn-subtle btn-icon" style={{ color: '#10b981' }}>
+                      {busy === i ? <Loader2 size={15} className="animate-spin" /> : <Check size={16} />}
+                    </button>
+                    <button onClick={() => delRow(i)} disabled={busy === i} title="Delete" aria-label="Delete category" className="btn-subtle btn-icon hover:!text-[#ff7b7b]" style={{ color: 'var(--t2)' }}><Trash2 size={15} /></button>
+                  </div>
                 </div>
               ))}
             </div>
 
-            <button onClick={addRow} style={{ display: 'inline-flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)', marginBottom: 16 }}>
+            <button onClick={addRow} className="btn-subtle btn-sm" style={{ marginBottom: 16 }}>
               <Plus size={15} /> Add category
             </button>
 
@@ -142,6 +144,5 @@ export function CategoriesModal({ courseId, onClose, onSaved }: { courseId: stri
 
 const overlay: React.CSSProperties = { position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(3px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '8vh 16px 16px', zIndex: 1000, overflowY: 'auto' }
 const sheet: React.CSSProperties = { width: '100%', maxWidth: 540, background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18, padding: 22 }
-const iconBtn: React.CSSProperties = { width: 34, height: 34, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: '1px solid var(--br)', color: 'var(--t2)', cursor: 'pointer', flexShrink: 0 }
 const field: React.CSSProperties = { padding: '9px 12px', borderRadius: 10, background: 'var(--s1)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }
 const note = (color: string): React.CSSProperties => ({ display: 'flex', gap: 8, alignItems: 'flex-start', padding: '10px 13px', borderRadius: 10, background: `${color}14`, border: `1px solid ${color}40`, color: 'var(--t2)', fontSize: 12.5, lineHeight: 1.55, marginBottom: 8 })

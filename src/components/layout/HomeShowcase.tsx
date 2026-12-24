@@ -51,7 +51,7 @@ export function HomeShowcase() {
       {/* ── Tech stack marquee ── */}
       <section style={{ padding: '0 0 72px' }}>
         <div style={{ maxWidth: 1100, margin: '0 auto', padding: '0 20px', textAlign: 'center', marginBottom: 34 }}>
-          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 12 }}>
+          <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-text)', letterSpacing: '0.1em', textTransform: 'uppercase', marginBottom: 12 }}>
             Tech Stack
           </div>
           <h2 style={{ fontSize: 'clamp(24px,4vw,36px)', fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--t)' }}>
@@ -92,12 +92,7 @@ export function HomeShowcase() {
               <p className="finale">The Elite Rise Here.</p>
             </div>
             <div style={{ marginTop: 30 }}>
-              <Link href="/messages" style={{
-                display: 'inline-flex', alignItems: 'center', gap: 8, padding: '13px 28px', borderRadius: 12,
-                background: 'linear-gradient(135deg, var(--accent), var(--accent-2))', color: 'white',
-                textDecoration: 'none', fontWeight: 700, fontSize: 14.5, letterSpacing: '-0.01em',
-                boxShadow: 'inset 0 1px 0 rgba(255,255,255,0.25), var(--shadow-crimson)',
-              }}>
+              <Link href="/messages" className="btn-primary">
                 Talk to me <MessageSquare size={15} />
               </Link>
             </div>

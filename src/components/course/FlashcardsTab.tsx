@@ -54,9 +54,11 @@ export function FlashcardsTab({ cards }: Props) {
 
       {/* Card */}
       <div
+        role="button" tabIndex={0}
         onClick={() => setFlipped(!flipped)}
+        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setFlipped(!flipped) } }}
         style={{
-          position:'relative', height:280, cursor:'pointer',
+          position:'relative', height:280, cursor:'pointer', borderRadius:20,
           perspective:1000, marginBottom:24,
         }}
       >
@@ -67,7 +69,7 @@ export function FlashcardsTab({ cards }: Props) {
           transform: flipped ? 'rotateY(180deg)' : 'rotateY(0deg)',
         }}>
           {/* Front */}
-          <div style={{
+          <div aria-hidden={flipped} style={{
             position:'absolute', inset:0,
             backfaceVisibility:'hidden', WebkitBackfaceVisibility:'hidden',
             background:'var(--s2)', border:'1px solid var(--br)',
@@ -75,7 +77,7 @@ export function FlashcardsTab({ cards }: Props) {
             display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center',
           }}>
             <div style={{
-              fontFamily:'var(--font-mono)', fontSize:10, color:'var(--accent)',
+              fontFamily:'var(--font-mono)', fontSize:11, color:'var(--accent-text)',
               letterSpacing:'0.1em', textTransform:'uppercase', marginBottom:16,
             }}>Tap to reveal</div>
             <h3 style={{
@@ -85,22 +87,22 @@ export function FlashcardsTab({ cards }: Props) {
           </div>
 
           {/* Back */}
-          <div style={{
+          <div aria-hidden={!flipped} style={{
             position:'absolute', inset:0,
             backfaceVisibility:'hidden', WebkitBackfaceVisibility:'hidden',
             transform:'rotateY(180deg)',
             background:'var(--s2)',
             border:'1px solid var(--accent-br)',
             borderRadius:20, padding:24,
-            display:'flex', flexDirection:'column', justifyContent:'center',
+            display:'flex', flexDirection:'column', justifyContent:'safe center',   // plain "center" hides the first lines of a long card
             overflow:'auto',
           }}>
-            <h4 style={{ fontSize:13, fontWeight:700, color:'var(--accent)', marginBottom:14 }}>{card.t}</h4>
+            <h4 style={{ fontSize:13, fontWeight:700, color:'var(--accent-text)', marginBottom:14 }}>{card.t}</h4>
             <div style={{ display:'flex', flexDirection:'column', gap:8 }}>
               {card.i.map(({ k, v }) => (
                 <div key={k} style={{ display:'flex', gap:10 }}>
                   <span style={{
-                    fontFamily:'var(--font-mono)', fontSize:10, fontWeight:600,
+                    fontFamily:'var(--font-mono)', fontSize:11, fontWeight:600,
                     color:'var(--t3)', textTransform:'uppercase', letterSpacing:'0.05em',
                     flexShrink:0, minWidth:60, paddingTop:1,
                   }}>{k}</span>
@@ -117,39 +119,19 @@ export function FlashcardsTab({ cards }: Props) {
         <button
           onClick={goPrev}
           disabled={current === 0}
-          style={{
-            width:44, height:44, borderRadius:12,
-            background:'var(--s2)', border:'1px solid var(--br)',
-            color: current === 0 ? 'var(--t3)' : 'var(--t2)',
-            cursor: current === 0 ? 'not-allowed' : 'pointer',
-            display:'flex', alignItems:'center', justifyContent:'center',
-            fontFamily:'var(--font)',
-          }}
+          aria-label="Previous card"
+          className="btn-subtle btn-icon"
+          style={{ width:44, height:44 }}
         ><ChevronLeft size={18} /></button>
 
-        <button
-          onClick={reset}
-          style={{
-            padding:'10px 20px', borderRadius:12,
-            background:'var(--s3)', border:'1px solid var(--br)',
-            color:'var(--t2)', fontSize:13, cursor:'pointer',
-            display:'flex', alignItems:'center', gap:6,
-            fontFamily:'var(--font)',
-          }}
-        ><RotateCcw size={13} /> Reset</button>
+        <button onClick={reset} className="btn-subtle btn-sm" style={{ height:44 }}><RotateCcw size={13} /> Reset</button>
 
         <button
           onClick={goNext}
           disabled={current === cards.length - 1}
-          style={{
-            width:44, height:44, borderRadius:12,
-            background: current < cards.length - 1 ? 'var(--accent)' : 'var(--s2)',
-            border:'1px solid var(--br)',
-            color: current < cards.length - 1 ? 'white' : 'var(--t3)',
-            cursor: current === cards.length - 1 ? 'not-allowed' : 'pointer',
-            display:'flex', alignItems:'center', justifyContent:'center',
-            fontFamily:'var(--font)',
-          }}
+          aria-label="Next card"
+          className={current < cards.length - 1 ? 'btn-primary btn-sm btn-icon' : 'btn-subtle btn-icon'}
+          style={{ width:44, height:44 }}
         ><ChevronRight size={18} /></button>
       </div>
 
@@ -166,6 +148,8 @@ export function FlashcardsTab({ cards }: Props) {
           {cards.map((c, i) => (
             <button
               key={i}
+              data-flat
+              aria-current={i === current || undefined}
               onClick={() => { setCurrent(i); setFlipped(false); window.scrollTo({top:0, behavior:'smooth'}) }}
               style={{
                 padding:'12px 16px', borderRadius:10, textAlign:'left',
@@ -177,7 +161,7 @@ export function FlashcardsTab({ cards }: Props) {
                 transition:'all 0.12s',
               }}
             >
-              <div style={{ fontFamily:'var(--font-mono)', fontSize:9, color:'var(--t3)', marginBottom:4 }}>
+              <div style={{ fontFamily:'var(--font-mono)', fontSize:11, color:'var(--t3)', marginBottom:4 }}>
                 #{i+1} {reviewed.has(i) ? '✓' : ''}
               </div>
               <div style={{ fontSize:12, fontWeight:600, color:'var(--t)', lineHeight:1.4 }}>{c.t}</div>

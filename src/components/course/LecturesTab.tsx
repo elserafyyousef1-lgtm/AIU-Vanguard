@@ -58,19 +58,14 @@ export function LecturesTab({ lectures, course, onLectureChange }: Props) {
           <button
             key={lec.number}
             onClick={() => setActive(lec.number)}
-            style={{
-              padding:'7px 14px', borderRadius:9, fontSize:12.5, fontWeight:500,
-              background: active === lec.number ? course.color : 'var(--s3)',
-              color: active === lec.number ? 'white' : 'var(--t2)',
-              border: `1px solid ${active === lec.number ? course.color : 'var(--br)'}`,
-              cursor:'pointer', transition:'all 0.15s', fontFamily:'var(--font)',
-              boxShadow: active === lec.number ? `0 2px 10px ${course.color}40` : 'none',
-            }}
+            className="chip"
+            aria-pressed={active === lec.number}
+            // The course colour is a tint and a border: white words on the full colour are hard to read (2.5:1 on green)
+            style={{ borderRadius:10, ...(active === lec.number ? { background:`${course.color}29`, borderColor:course.color } : null) }}
           >
-            <span style={{ fontFamily:'var(--font-mono)', fontSize:10, opacity:0.75 }}>
+            <span style={{ fontFamily:'var(--font-mono)', fontSize:11.5 }}>
               {course.slug === 'CSE221' ? `L${lec.number}` : `S${lec.number}`}
             </span>
-            {' '}
             {nameMap[lec.number] || lec.title}
           </button>
         ))}
@@ -79,7 +74,7 @@ export function LecturesTab({ lectures, course, onLectureChange }: Props) {
       {/* Lecture title */}
       <div style={{ marginBottom:20 }}>
         <span style={{
-          fontFamily:'var(--font-mono)', fontSize:10,
+          fontFamily:'var(--font-mono)', fontSize:11,
           color:course.color, textTransform:'uppercase', letterSpacing:'0.08em',
         }}>
           {course.slug === 'CSE221' ? `Lecture ${active}` : `Sheet ${active}`}
@@ -107,7 +102,7 @@ export function LecturesTab({ lectures, course, onLectureChange }: Props) {
         .lec-content ul { padding-left:16px; display:flex; flex-direction:column; gap:6px; }
         .lec-content li { font-size:13.5px; color:var(--t2); line-height:1.55; }
         .lec-content strong { color:var(--t); font-weight:600; }
-        .lec-content em { color:var(--accent); font-style:italic; }
+        .lec-content em { color:var(--accent-text); font-style:italic; }
         .lec-content code { font-family:var(--font-mono); font-size:12px; background:var(--s4); padding:2px 6px; border-radius:5px; color:var(--t2); }
         .lec-tbl-wrap { overflow-x:auto; -webkit-overflow-scrolling:touch; margin-top:4px; max-width:100%; }
         .lec-tbl { width:100%; border-collapse:collapse; font-size:12.5px; }
@@ -120,11 +115,11 @@ export function LecturesTab({ lectures, course, onLectureChange }: Props) {
         .lec-step-n { width:24px; height:24px; border-radius:7px; background:var(--accent); color:white; font-size:11px; font-weight:700; display:flex; align-items:center; justify-content:center; flex-shrink:0; margin-top:1px; }
         .lec-step-t { font-size:13.5px; color:var(--t2); line-height:1.55; }
         .lec-tip { background:rgba(224,38,75,.07); border:1px solid rgba(224,38,75,.2); border-radius:10px; padding:10px 14px; font-size:12.5px; color:var(--t2); margin-top:12px; }
-        .lec-tip strong { color:var(--accent); }
+        .lec-tip strong { color:var(--accent-text); }
         .lec-rule { background:var(--s3); border-left:3px solid var(--accent); padding:10px 14px; border-radius:0 8px 8px 0; font-size:13px; color:var(--t2); margin:10px 0; line-height:1.55; }
-        .lec-sub-label { font-family:var(--font-mono); font-size:10px; color:var(--accent); text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; }
+        .lec-sub-label { font-family:var(--font-mono); font-size:11px; color:var(--accent-text); text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; }
         .lec-fbox { background:var(--s3); border:1px solid var(--br2); border-radius:10px; padding:12px 14px; margin:10px 0; overflow-x:auto; }
-        .lec-flbl { font-family:var(--font-mono); font-size:10px; color:var(--accent-2); text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; }
+        .lec-flbl { font-family:var(--font-mono); font-size:11px; color:var(--accent-text); text-transform:uppercase; letter-spacing:.1em; margin-bottom:8px; }
         .lec-content .ok { background:rgba(61,214,140,.08); border:1px solid rgba(61,214,140,.25); border-radius:10px; padding:10px 14px; margin:10px 0; color:var(--t2); overflow-x:auto; }
         .lec-content .ok strong { color:#3dd68c; }
         .lec-content .warn { background:rgba(245,158,11,.08); border:1px solid rgba(245,158,11,.25); border-radius:10px; padding:10px 14px; margin:10px 0; color:var(--t2); overflow-x:auto; }

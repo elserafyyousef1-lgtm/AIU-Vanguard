@@ -18,6 +18,7 @@ import { COURSES } from '@/lib/data/courses'
 import type { AIMessage, AISource } from '@/types'
 import { RichText } from './RichText'
 import { PdfPane, isPdfUrl, pdfHref, type OpenPdf, type PdfDoc } from './PdfPane'
+import { ROW } from './row'
 import { useUIStore } from '@/lib/store'
 import { toPlainText, copyText } from '@/lib/ai/markdown'
 
@@ -377,13 +378,14 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
   const gap = phone ? 8 : 20
   const fontSize = roomy ? 15 : 13.5
   const column: React.CSSProperties = roomy ? { width:'100%', maxWidth:800, marginInline:'auto' } : { width:'100%' }
-  const headBtn: React.CSSProperties = {
-    width:32, height:32, borderRadius:8, background:'var(--s3)', border:'none', color:'var(--t2)', cursor:'pointer',
-    display:'flex', alignItems:'center', justifyContent:'center', flexShrink:0,
-  }
+  // On a phone all four header buttons must fit beside the name at 360px.
+  const headText: React.CSSProperties = { padding: phone ? '0 8px' : '0 11px', gap:6, fontSize:12.5, color:'var(--t2)', fontFamily:'var(--font)' }
+  const headIcon: React.CSSProperties | undefined = phone ? { width:40 } : undefined
+  const box: React.CSSProperties = { width: phone ? 46 : 42, height: phone ? 46 : 42, flexShrink:0 }   // as tall as one line of the text field
+  const quiet = '[@media(hover:hover)]:hover:bg-[var(--s3)]'
   const small: React.CSSProperties = {
-    display:'flex', alignItems:'center', gap:4, background:'transparent', border:'none', cursor:'pointer',
-    color:'var(--t3)', fontSize:11.5, padding:'3px 5px', fontFamily:'var(--font)',
+    display:'flex', alignItems:'center', gap:6, minHeight:38, padding:'8px 10px', borderRadius:10, border:'none', cursor:'pointer',
+    color:'var(--t2)', fontSize:12.5, fontFamily:'var(--font)',
   }
   const pane = (m: Mode): React.CSSProperties => ({ ...column, flex:1, minHeight:0, display: mode === m ? 'flex' : 'none', flexDirection:'column' })
   const lastMsg = messages[messages.length - 1]
@@ -415,46 +417,46 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
       <div style={{ width: split ? 'clamp(360px, 40%, 600px)' : '100%', flexShrink:0, minWidth:0, display: pdfOpen && phone ? 'none' : 'flex', flexDirection:'column', position:'relative' }}>
         {/* Header */}
         <div style={{
-          padding:'16px 20px',
+          padding: phone ? '10px 4px 10px 12px' : '16px 12px 16px 20px',
           borderBottom:'1px solid var(--br)',
-          display:'flex', alignItems:'center', justifyContent:'space-between',
+          display:'flex', alignItems:'center', justifyContent:'space-between', gap:8,
           flexShrink:0,
           background:'linear-gradient(135deg, rgba(224,38,75,0.06), rgba(139,92,246,0.04))',
         }}>
-          <div style={{ display:'flex', alignItems:'center', gap:10 }}>
+          <div style={{ display:'flex', alignItems:'center', gap: phone ? 8 : 10, minWidth:0 }}>
             <div style={{
-              width:32, height:32, borderRadius:9,
+              width:32, height:32, borderRadius:9, flexShrink:0,
               background:'linear-gradient(135deg, rgba(224,38,75,0.2), rgba(139,92,246,0.2))',
               display:'flex', alignItems:'center', justifyContent:'center',
-              color:'var(--accent)',
+              color:'var(--accent-text)',
             }}>
               <Sparkles size={15} />
             </div>
             <div style={{ minWidth:0, whiteSpace:'nowrap' }}>
-              <div style={{ fontWeight:700, fontSize:14, color:'var(--t)', display:'flex', alignItems:'center', gap:7 }}>
+              <div style={{ fontWeight:700, fontSize:14, color:'var(--t)', overflow:'hidden', textOverflow:'ellipsis' }}>
                 {phone ? 'Vanguard AI' : 'Vanguard AI ✦'}
               </div>
-              <div style={{ fontSize:11, color:'var(--t3)' }}>
+              <div style={{ fontSize:11.5, color:'var(--t3)', overflow:'hidden', textOverflow:'ellipsis' }}>
                 {courseSlug}{phone ? '' : ' · Arabic & English'}
               </div>
             </div>
           </div>
-          <div style={{ display:'flex', gap:6 }}>
+          <div style={{ display:'flex', alignItems:'center', gap: phone ? 3 : 5, flexShrink:0 }}>
             {mode === 'chat' && messages.length > 0 && (
-              <button onClick={newChat} title="Start a new chat" style={{ ...headBtn, width:'auto', padding:'0 10px', fontSize:12, fontFamily:'var(--font)' }}>New</button>
+              <button onClick={newChat} title="Start a new chat" className="btn-subtle btn-sm" style={headText}>New</button>
             )}
             {docs.length > 0 && (
               <button onClick={togglePdf} aria-pressed={pdfOpen} title={pdfOpen ? 'اقفل الـ PDF / Close PDF' : 'افتح الـ PDF جنب الشات / Open the PDF beside the chat'}
-                style={{ ...headBtn, width:'auto', padding:'0 10px', gap:5, fontSize:12, fontFamily:'var(--font)', color: pdfOpen ? 'var(--accent)' : 'var(--t2)' }}>
-                <BookOpen size={14} /> PDF
+                className="btn-subtle btn-sm" style={pdfOpen ? { ...headText, color:'var(--accent-text)', borderColor:'var(--accent-br)' } : headText}>
+                <BookOpen size={15} /> PDF
               </button>
             )}
             {!split && (
-              <button onClick={toggleSize} aria-pressed={large} aria-label={large ? 'Shrink' : 'Expand'} title={large ? 'صغّر / Shrink' : 'كبّر / Expand'} style={headBtn}>
-                {large ? <Minimize2 size={14} /> : <Maximize2 size={14} />}
+              <button onClick={toggleSize} aria-pressed={large} aria-label={large ? 'Shrink' : 'Expand'} title={large ? 'صغّر / Shrink' : 'كبّر / Expand'} className="icon-btn" style={headIcon}>
+                {large ? <Minimize2 size={16} /> : <Maximize2 size={16} />}
               </button>
             )}
-            <button onClick={onClose} aria-label="Close" title="Close" style={headBtn}><X size={14} /></button>
+            <button onClick={onClose} aria-label="Close" title="Close" className="icon-btn" style={headIcon}><X size={18} /></button>
           </div>
         </div>
 
@@ -463,23 +465,23 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
           display:'flex', gap:4, padding:'8px 16px 0', flexShrink:0,
         }}>
           {([
-            { key:'chat', label:'Chat', icon:<MessageSquare size={13} /> },
-            { key:'quiz', label:'Quiz', icon:<Target size={13} /> },
-            { key:'exam', label:'Exam', icon:<GraduationCap size={13} /> },
-            { key:'plan', label:'Plan', icon:<CalendarDays size={13} /> },
+            { key:'chat', label:'Chat', icon:<MessageSquare size={14} /> },
+            { key:'quiz', label:'Quiz', icon:<Target size={14} /> },
+            { key:'exam', label:'Exam', icon:<GraduationCap size={14} /> },
+            { key:'plan', label:'Plan', icon:<CalendarDays size={14} /> },
           ] as const).map(t => (
             <button
               key={t.key}
               onClick={() => setMode(t.key)}
               aria-pressed={mode === t.key}
+              aria-label={t.key === 'exam' && examClock && mode !== 'exam' ? `Exam, ${examClock}` : undefined}
               style={{
-                flex:1, padding:'7px', borderRadius:9, cursor:'pointer', fontFamily:'var(--font)',
-                fontSize:12, fontWeight:700,
+                flex:1, minHeight:40, padding:'0 6px', borderRadius:10, cursor:'pointer', fontFamily:'var(--font)',
+                fontSize:12.5, fontWeight:700,
                 display:'flex', alignItems:'center', justifyContent:'center', gap:6,
-                background: mode === t.key ? 'var(--s3)' : 'transparent',
-                color: mode === t.key ? 'var(--t)' : 'var(--t3)',
-                border:'1px solid ' + (mode === t.key ? 'var(--br)' : 'transparent'),
-                transition:'all 0.12s',
+                background: mode === t.key ? 'var(--s4)' : 'transparent',
+                color: mode === t.key ? 'var(--t)' : 'var(--t2)',
+                border:'1px solid ' + (mode === t.key ? 'var(--br2)' : 'transparent'),
               }}
             >{t.icon} {t.key === 'exam' && examClock && mode !== 'exam' ? examClock : t.label}</button>
           ))}
@@ -502,8 +504,8 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
               </div>
               <div style={{ display:'flex', flexDirection:'column', gap:7 }}>
                 {emptyExamples.map((ex, i) => (
-                  <button key={i} onClick={() => sendMessage(ex)}
-                    style={{ textAlign:'start', padding:'9px 12px', borderRadius:10, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, lineHeight:1.5, transition:'all 0.12s' }}>{ex}</button>
+                  <button key={i} onClick={() => sendMessage(ex)} data-flat className={ROW}
+                    style={{ textAlign:'start', minHeight:44, padding:'9px 13px', borderRadius:11, color:'var(--t2)', cursor:'pointer', fontFamily:'var(--font)', fontSize:13, lineHeight:1.5 }}>{ex}</button>
                 ))}
               </div>
             </div>
@@ -521,22 +523,20 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                 padding: roomy && msg.role === 'assistant' ? '14px 20px' : '10px 14px', borderRadius:14,
                 borderBottomRightRadius: msg.role === 'user' ? 4 : 14,
                 borderBottomLeftRadius: msg.role === 'assistant' ? 4 : 14,
-                background: msg.role === 'user'
-                  ? 'linear-gradient(135deg, var(--accent), var(--accent-2))'
-                  : 'var(--s3)',
+                background: msg.role === 'user' ? 'var(--mine)' : 'var(--s3)',   // the same bubble as in Messages
                 border: msg.role === 'assistant' ? '1px solid ' + (msg.error ? 'rgba(217,164,65,0.45)' : 'var(--br)') : 'none',
                 color: msg.role === 'user' ? 'white' : 'var(--t)',
                 fontSize, lineHeight: roomy ? 1.75 : 1.65,
                 whiteSpace: msg.role === 'assistant' ? 'normal' : 'pre-wrap', wordBreak:'break-word',
               }}>
-                {msg.hadImage && !msg.image && <div style={{ fontSize:11.5, opacity:0.7, marginBottom: msg.content ? 4 : 0 }}>صورة مرفقة / image</div>}
+                {msg.hadImage && !msg.image && <div style={{ fontSize:11.5, opacity:0.85, marginBottom: msg.content ? 4 : 0 }}>صورة مرفقة / image</div>}
                 {msg.image && (
                   <img src={msg.image} alt="attachment" style={{ maxWidth:'100%', maxHeight:200, borderRadius:10, display:'block', marginBottom: msg.content ? 8 : 0 }} />
                 )}
                 {msg.role === 'assistant' ? <RichText content={msg.content} /> : <span dir="auto" style={{ display:'block' }}>{msg.content}</span>}
               </div>
               {msg.role === 'assistant' && msg.sources && msg.sources.length > 0 && (
-                <div style={{ display:'flex', flexWrap:'wrap', gap:5, marginTop:1, maxWidth: roomy ? '100%' : '94%' }}>
+                <div style={{ display:'flex', flexWrap:'wrap', gap:8, marginTop:4, maxWidth: roomy ? '100%' : '94%' }}>
                   {msg.sources.map((s, si) => {
                     // Deep-link straight to the source PDF at the exact page (#page=N) when we have
                     // its URL — tap "from Lecture4.pdf · p.7" and land on that slide inside the app.
@@ -544,19 +544,21 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                     const label = `${s.title}${s.page ? ` · p.${s.page}` : ''}`
                     const inner = (
                       <>
-                        <FileText size={10} style={{ flexShrink:0 }} />
+                        <FileText size={12} style={{ flexShrink:0 }} />
                         <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{label}</span>
                       </>
                     )
                     const chipStyle: React.CSSProperties = {
-                      display:'inline-flex', alignItems:'center', gap:4,
-                      fontSize:11.5, color:'var(--t2)', textDecoration:'none',
+                      display:'inline-flex', alignItems:'center', gap:6, minHeight:30,
+                      fontSize:12, color:'var(--t2)', textDecoration:'none',
                       background:'var(--s2)', border:'1px solid var(--br)',
-                      borderRadius:8, padding:'4px 9px', maxWidth:'100%',
+                      borderRadius:10, padding:'4px 10px', maxWidth:'100%',
                     }
+                    // before: an empty layer around the small chip, so a thumb hits it easily.
                     return href ? (
                       <a key={si} href={href} target="_blank" rel="noopener noreferrer" onClick={e => openSource(e, s)}
-                         title={`Open ${s.title}${s.page ? ` at page ${s.page}` : ''}`} style={{ ...chipStyle, cursor:'pointer' }}>
+                         title={`Open ${s.title}${s.page ? ` at page ${s.page}` : ''}`} style={{ ...chipStyle, borderColor:'var(--br2)', cursor:'pointer' }}
+                         className="tap relative before:absolute before:inset-x-0 before:-inset-y-1 before:content-['']">
                         {inner}
                       </a>
                     ) : (
@@ -572,13 +574,13 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                 <div
                   title="This answer isn't from your uploaded course materials — double-check against your slides."
                   style={{
-                    display:'inline-flex', alignItems:'center', gap:4, marginTop:1, maxWidth:'85%',
-                    fontSize:10.5, color:'#d9a441',
+                    display:'inline-flex', alignItems:'center', gap:5, marginTop:4, maxWidth:'94%',
+                    fontSize:11.5, color:'#d9a441',
                     background:'rgba(217,164,65,0.10)', border:'1px solid rgba(217,164,65,0.28)',
-                    borderRadius:7, padding:'2px 8px',
+                    borderRadius:8, padding:'3px 9px',
                   }}
                 >
-                  <Sparkles size={10} style={{ flexShrink:0 }} />
+                  <Sparkles size={11} style={{ flexShrink:0 }} />
                   <span>معلومة عامة — مش من مواد المادة</span>
                 </div>
               )}
@@ -591,12 +593,12 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                         setCopiedIndex(i)
                         setTimeout(() => setCopiedIndex(null), 1500)
                       }}
-                      title="Copy as clean text" style={small}
-                    >{copiedIndex === i ? (<><Check size={12} /> Copied</>) : (<><Copy size={12} /> Copy</>)}</button>
+                      title="Copy as clean text" className={quiet} style={small}
+                    >{copiedIndex === i ? (<><Check size={14} /> Copied</>) : (<><Copy size={14} /> Copy</>)}</button>
                   )}
                   {i === messages.length - 1 && !busy && (
-                    <button onClick={() => regenerate()} title="Answer this question again" style={small}>
-                      <RotateCcw size={12} /> {msg.error ? 'Try again' : 'Regenerate'}
+                    <button onClick={() => regenerate()} title="Answer this question again" className={quiet} style={msg.error ? { ...small, color:'var(--accent-text)' } : small}>
+                      <RotateCcw size={14} /> {msg.error ? 'Try again' : 'Regenerate'}
                     </button>
                   )}
                 </div>
@@ -606,7 +608,7 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
 
           {/* Stopped before any answer arrived */}
           {lastMsg?.role === 'user' && !busy && (
-            <button onClick={() => regenerate()} style={{ ...small, alignSelf:'flex-end' }}><RotateCcw size={12} /> جاوب تاني / Answer again</button>
+            <button onClick={() => regenerate()} className={quiet} style={{ ...small, alignSelf:'flex-end' }}><RotateCcw size={14} /> جاوب تاني / Answer again</button>
           )}
 
           {isTyping && (
@@ -632,16 +634,12 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
 
           {/* Study-companion follow-ups under the latest answer */}
           {lastMsg?.role === 'assistant' && !lastMsg.error && !busy && (
-            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 6, marginTop: 2 }}>
+            <div style={{ display: 'flex', flexWrap: 'wrap', gap: 7, marginTop: 2 }}>
               {STUDY_ACTIONS.map(a => (
                 <button
                   key={a.label}
+                  className="chip"
                   onClick={() => (a.prompt ? sendMessage(a.prompt) : setMode('plan'))}
-                  style={{
-                    padding: '5px 11px', borderRadius: 20,
-                    background: 'var(--s3)', border: '1px solid var(--br)',
-                    color: 'var(--t2)', fontSize: 11.5, cursor: 'pointer', fontFamily: 'var(--font)',
-                  }}
                 >{a.label}</button>
               ))}
             </div>
@@ -652,8 +650,8 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
 
         {away && (
           <button onClick={() => { pinned.current = true; setAway(false); toBottom() }} aria-label="Jump to latest" title="Jump to latest"
-            style={{ position:'absolute', left:'50%', bottom:96, transform:'translateX(-50%)', width:34, height:34, borderRadius:'50%', background:'var(--s3)', border:'1px solid var(--br2)', color:'var(--t)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 6px 18px rgba(0,0,0,0.35)' }}>
-            <ArrowDown size={15} />
+            style={{ position:'absolute', left:'50%', bottom:96, transform:'translateX(-50%)', width:42, height:42, borderRadius:'50%', background:'var(--s4)', border:'1px solid var(--br2)', color:'var(--t)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', boxShadow:'0 6px 18px rgba(0,0,0,0.35)' }}>
+            <ArrowDown size={17} />
           </button>
         )}
 
@@ -661,18 +659,14 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
         {showChips && quickChips.length > 0 && (
           <div style={{
             padding:'0 16px 10px',
-            display:'flex', flexWrap:'wrap', gap:6,
+            display:'flex', flexWrap:'wrap', gap:7,
           }}>
             {quickChips.slice(0, 4).map(chip => (
               <button
                 key={chip}
+                className="chip"
                 onClick={() => sendMessage(chip)}
-                style={{
-                  padding:'5px 12px', borderRadius:20,
-                  background:'var(--s3)', border:'1px solid var(--br)',
-                  color:'var(--t2)', fontSize:11.5, cursor:'pointer',
-                  fontFamily:'var(--font)', transition:'all 0.12s',
-                }}
+                style={{ borderRadius:20, whiteSpace:'normal', textAlign:'start' }}   // some are longer than a phone is wide
               >{chip}</button>
             ))}
           </div>
@@ -688,18 +682,21 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
                 <button
                   onClick={() => setImgData(null)}
                   title="Remove image"
-                  style={{ position:'absolute', top:-6, right:-6, width:22, height:22, borderRadius:'50%', background:'var(--s1)', border:'1px solid var(--br)', color:'var(--t2)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}
-                ><X size={12} /></button>
+                  aria-label="Remove image"
+                  className="before:absolute before:-inset-[6px] before:content-['']"
+                  style={{ position:'absolute', top:-8, right:-8, width:28, height:28, borderRadius:'50%', background:'var(--s1)', border:'1px solid var(--br2)', color:'var(--t)', cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center' }}
+                ><X size={14} /></button>
               </div>
             </div>
           )}
           <div style={{ padding:'12px 16px', display:'flex', gap:8, alignItems:'flex-end' }}>
             <label
               title="Attach an image (photograph a problem)"
-              style={{ width:40, height:40, borderRadius:11, flexShrink:0, cursor:'pointer', background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', display:'flex', alignItems:'center', justifyContent:'center' }}
+              className="btn-subtle btn-icon"
+              style={{ ...box, color:'var(--t2)' }}
             >
-              <ImageIcon size={16} />
-              <input type="file" accept="image/*" onChange={e => { pickImage(e.target.files?.[0] || null); e.currentTarget.value = '' }} style={{ display:'none' }} />
+              <ImageIcon size={17} />
+              <input type="file" accept="image/*" aria-label="Attach an image" onChange={e => { pickImage(e.target.files?.[0] || null); e.currentTarget.value = '' }} className="sr-only" />
             </label>
             <textarea
               ref={inputRef}
@@ -718,8 +715,8 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
               placeholder={phone ? 'اسأل… / Ask…' : 'اسأل سؤال... / Ask a question...'}
               rows={1}
               style={{
-                flex:1, padding:'10px 14px', borderRadius:12,
-                background:'var(--s3)', border:'1px solid var(--br)',
+                flex:1, minWidth:0, padding:'10px 14px', borderRadius:12,
+                background:'var(--s3)', border:'1px solid var(--br2)',
                 color:'var(--t)', fontSize: phone ? 16 : roomy ? 14.5 : 13.5, fontFamily:'var(--font)',
                 resize:'none', outline:'none',
                 maxHeight: roomy ? 200 : 120, overflowY:'auto',
@@ -731,15 +728,9 @@ export function AIPanel({ courseSlug, onClose, quickChips = [], currentLecture }
               disabled={!busy && !canSend}
               aria-label={busy ? 'Stop' : 'Send'}
               title={busy ? 'وقّف الرد / Stop' : 'Send'}
-              style={{
-                width:40, height:40, borderRadius:11, flexShrink:0,
-                background: busy ? 'var(--s4)' : canSend ? 'linear-gradient(135deg, var(--accent), var(--accent-2))' : 'var(--s3)',
-                border:'none', cursor: busy || canSend ? 'pointer' : 'not-allowed',
-                color: busy ? 'var(--t)' : canSend ? 'white' : 'var(--t3)',
-                display:'flex', alignItems:'center', justifyContent:'center',
-                transition:'all 0.15s',
-              }}
-            >{busy ? <Square size={13} fill="currentColor" /> : <Send size={15} />}</button>
+              className={`${!busy && canSend ? 'btn-primary btn-sm' : 'btn-subtle'} btn-icon`}
+              style={box}
+            >{busy ? <Square size={14} fill="currentColor" /> : <Send size={17} />}</button>
           </div>
         </div>
         </div>

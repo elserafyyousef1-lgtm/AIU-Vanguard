@@ -97,7 +97,7 @@ export default function UpdatesPage() {
             </dl>
             <p>{safe.text}</p>
             <div className="upd-end">
-              <Link href={safe.href} className="upd-cta">{safe.cta} <ArrowLeft size={14} /></Link>
+              <Link href={safe.href} className="upd-cta" style={{ padding: '9px 0', margin: '-9px 0' }}>{safe.cta} <ArrowLeft size={14} /></Link>
               <strong>{safe.promise}</strong>
             </div>
           </section>

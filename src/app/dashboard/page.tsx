@@ -12,6 +12,7 @@ import { AdminHub } from '@/components/dashboard/AdminHub'
 import { SpiderBuddy } from '@/components/mascot/SpiderBuddy'
 import { SpiderComposer } from '@/components/mascot/SpiderComposer'
 import { Spinner } from '@/components/ui/Spinner'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
 import { saveAvatar } from '@/lib/avatar'
 import { createClient } from '@/lib/supabase/client'
 import { useUserStore } from '@/lib/store'
@@ -39,6 +40,7 @@ export default function DashboardPage() {
   const [loading, setLoading] = useState(true)
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [showGreeting, setShowGreeting] = useState(false)
+  const [ask, setAsk] = useState<Ask | null>(null)
   const router = useRouter()
   const supabase = createClient()
 
@@ -123,7 +125,7 @@ export default function DashboardPage() {
       <main style={{ maxWidth: 1120, margin: '0 auto', padding: 'clamp(22px,4vw,40px)', paddingBottom: 110 }}>
         {/* Header */}
         <div className="anim-1" style={{ display: 'flex', alignItems: 'center', gap: 18, marginBottom: 34, flexWrap: 'wrap' }}>
-          <label style={{ position: 'relative', cursor: 'pointer', flexShrink: 0 }} title="Change photo">
+          <label style={{ position: 'relative', cursor: 'pointer', flexShrink: 0, borderRadius: '50%' }} title="Change photo">
             <div style={{
               width: 76, height: 76, borderRadius: '50%', overflow: 'hidden',
               background: 'linear-gradient(135deg, var(--accent), var(--accent-2))',
@@ -138,11 +140,11 @@ export default function DashboardPage() {
             <div style={{ position: 'absolute', bottom: 0, right: 0, width: 25, height: 25, borderRadius: '50%', background: 'var(--accent)', border: '2px solid var(--bg)', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white' }}>
               {uploadingAvatar ? <Loader2 size={12} className="animate-spin" /> : <Camera size={12} />}
             </div>
-            <input type="file" accept="image/*" onChange={e => uploadAvatar(e.target.files?.[0] || null)} style={{ display: 'none' }} />
+            <input type="file" accept="image/*" aria-label="Change photo" className="sr-only" onChange={e => uploadAvatar(e.target.files?.[0] || null)} />
           </label>
 
           <div style={{ minWidth: 0 }}>
-            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 10.5, color: 'var(--accent)', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 7 }}>Your Dashboard</div>
+            <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11, color: 'var(--accent-text)', letterSpacing: '0.12em', textTransform: 'uppercase', marginBottom: 7 }}>Your Dashboard</div>
             <h1 style={{ fontFamily: 'var(--font-display)', fontSize: 'clamp(22px,4vw,32px)', fontWeight: 800, letterSpacing: '-0.03em', color: 'var(--t)', display: 'flex', alignItems: 'center', gap: 12, flexWrap: 'wrap' }}>
               {showGreeting ? greeting() + ', ' : ''}{twoNames(fullName)}
               <span style={{ fontSize: 11, fontWeight: 800, letterSpacing: '0.08em', textTransform: 'uppercase', padding: '4px 12px', borderRadius: 8, background: `color-mix(in srgb, ${badge.color} 15%, transparent)`, border: `1px solid ${badge.color}`, color: badge.color }}>{badge.label}</span>
@@ -151,7 +153,9 @@ export default function DashboardPage() {
               ID {profile?.student_id || '—'}
             </p>
             {profile?.avatar_url && (
-              <button onClick={removeAvatar} disabled={uploadingAvatar} style={{ marginTop: 8, background: 'none', border: 'none', color: 'var(--t3)', fontSize: 12.5, cursor: 'pointer', fontFamily: 'var(--font)', padding: 0, textDecoration: 'underline' }}>Remove photo</button>
+              <button className="btn-link" disabled={uploadingAvatar}
+                onClick={() => setAsk({ title: 'Remove your photo?', text: 'Your first letter will show instead.', yes: 'Remove photo', run: removeAvatar })}
+                style={{ margin: '-1px 0 -9px -6px', color: 'var(--t3)', fontSize: 12.5, fontWeight: 400, textDecoration: 'underline' }}>Remove photo</button>
             )}
           </div>
         </div>
@@ -164,6 +168,7 @@ export default function DashboardPage() {
         {role === 'guider' && <GuiderHub />}
         {(role === 'owner' || role === 'admin') && <AdminHub />}
       </main>
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
       {/* The spider: everybody has one; the owner's and admins' takes the messages that the others say. */}
       {isAdmin ? <SpiderComposer userId={user.id} /> : <SpiderBuddy userId={user.id} joinedAt={profile?.created_at} />}
     </>

@@ -21,10 +21,19 @@ import { Dropdown } from '@/components/ui/Dropdown'
 import { Button } from '@/components/ui/Button'
 import { MobileDrawer } from './MobileDrawer'
 import { goOnline } from '@/lib/presence'
+import { getNotifications, onScreen, subscribeNotifications } from '@/lib/notificationStore'
 import {
   mainNavLinks, accountLinks,
   setNavAuthSnapshot, getNavAuthSnapshot, clearNavAuthSnapshot, type NavUser,
 } from '@/lib/navigation'
+
+/** How many chats have something new, beside the word Messages. It comes from the bell's list: no request of its own. */
+function ChatCount() {
+  const count = () => getNotifications().filter(n => n.type === 'message' && n.conversation_id && !n.read_at && !onScreen(n)).length
+  const [n, setN] = useState(0)
+  useEffect(() => { setN(count()); return subscribeNotifications(() => setN(count())) }, [])
+  return n > 0 ? <span className="nav-count" aria-label={`${n} unread ${n === 1 ? 'chat' : 'chats'}`}>{n > 9 ? '9+' : n}</span> : null
+}
 
 export interface SiteNavUser { id?: string; name: string; role?: string; avatarUrl?: string | null; semester?: number | null }
 
@@ -85,7 +94,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
           <span style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--void, var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800, fontSize: 13, boxShadow: '0 0 0 1px var(--crimson-line), var(--shadow-crimson)' }}>AIU</span>
           <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
             <strong style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, letterSpacing: '-0.01em', color: 'var(--t)' }}>AIU <span style={{ color: 'var(--accent-2)' }}>Vanguard</span></strong>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 8.5, letterSpacing: '0.28em', color: 'var(--t3)', textTransform: 'uppercase', marginTop: 2 }}>CS Department</span>
+            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.18em', color: 'var(--t3)', textTransform: 'uppercase', marginTop: 2 }}>CS Department</span>
           </span>
         </Link>
 
@@ -93,7 +102,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
         <div className="sitenav-links">
           {links.map(l => (
             <Link key={l.href} href={l.href} prefetch={false} className={`topnav-link ${isOn(l.href) ? 'on' : ''}`} aria-current={isOn(l.href) ? 'page' : undefined}>
-              {l.label}
+              {l.label}{l.href === '/messages' && <ChatCount />}
             </Link>
           ))}
         </div>
@@ -125,7 +134,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
               ]}
             />
           ) : (
-            <span className="sitenav-auth-desktop" style={{ display: 'flex', gap: 8 }}>
+            <span className="sitenav-auth">
               <Button href="/login" variant="ghost" size="sm">Sign in</Button>
               <Button href="/login" size="sm">Get started</Button>
             </span>
@@ -148,7 +157,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
           <div style={{ display: 'flex', flexDirection: 'column', gap: 2 }}>
             {links.map(l => (
               <Link key={l.href} href={l.href} prefetch={false} onClick={() => setDrawer(false)} className={`side-link ${isOn(l.href) ? 'on' : ''}`}>
-                {l.label}
+                {l.label}{l.href === '/messages' && <ChatCount />}
               </Link>
             ))}
           </div>
@@ -171,12 +180,12 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
                 <Avatar size={34} />
                 <span style={{ minWidth: 0 }}>
                   <span style={{ display: 'block', fontSize: 13, fontWeight: 600, color: 'var(--t)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{effUser!.name}</span>
-                  {effUser!.role && <span style={{ display: 'block', fontSize: 11, color: 'var(--t3)' }}>{effUser!.role}</span>}
+                  {effUser!.role && <span style={{ display: 'block', fontSize: 12, color: 'var(--t3)' }}>{effUser!.role}</span>}
                 </span>
               </div>
               <Link href={account[0].href} prefetch={false} onClick={() => setDrawer(false)} className="side-link"><UserCircle size={16} /> Profile</Link>
               <Link href={account[1].href} prefetch={false} onClick={() => setDrawer(false)} className="side-link"><Settings size={16} /> Settings</Link>
-              <button onClick={() => { setDrawer(false); handleLogout() }} className="side-link" style={{ color: '#ef4444' }}><LogOut size={16} /> Log out</button>
+              <button onClick={() => { setDrawer(false); handleLogout() }} className="side-link" style={{ color: '#ff7b7b' }}><LogOut size={16} /> Log out</button>
             </div>
           ) : (
             <div style={{ borderTop: '1px solid var(--br)', paddingTop: 12, display: 'flex', flexDirection: 'column', gap: 8 }}>

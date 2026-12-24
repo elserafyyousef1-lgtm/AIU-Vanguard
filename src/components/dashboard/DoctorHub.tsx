@@ -14,6 +14,7 @@ import {
 import { Card } from '@/components/ui/Card'
 import { Button } from '@/components/ui/Button'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
 
 interface CourseRow { id: string; code: string; title: string; students: number; ungraded: number; unpublished: number }
 interface Req { id: string; status: string; course: { code: string; title: string } | null }
@@ -34,6 +35,7 @@ export function DoctorHub() {
   const [presets, setPresets] = useState<Preset[]>([])
   const [saving, setSaving] = useState<string | null>(null)
   const [loading, setLoading] = useState(true)
+  const [ask, setAsk] = useState<Ask | null>(null)
   // per-TA editor state
   const [edit, setEdit] = useState<Record<string, { caps: string[]; expiry: string; reason: string }>>({})
 
@@ -145,7 +147,7 @@ export function DoctorHub() {
   const stat = (icon: any, label: string, value: React.ReactNode, color: string) => (
     <Card padding={18}>
       <div style={{ display: 'flex', alignItems: 'center', gap: 8, marginBottom: 10 }}>
-        <div style={{ width: 30, height: 30, borderRadius: 9, background: `${color}18`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
+        <div style={{ width: 30, height: 30, borderRadius: 9, background: `color-mix(in srgb, ${color} 10%, transparent)`, display: 'flex', alignItems: 'center', justifyContent: 'center', color }}>{icon}</div>
         <span style={{ fontSize: 12, color: 'var(--t3)', fontWeight: 600 }}>{label}</span>
       </div>
       <div style={{ fontFamily: 'var(--font-display)', fontSize: 24, fontWeight: 800, color: 'var(--t)', letterSpacing: '-0.02em' }}>{value}</div>
@@ -157,14 +159,14 @@ export function DoctorHub() {
     st === 'approved' ? <span style={pill('#10b981')}><CheckCircle2 size={11} /> Approved</span> :
                         <span style={pill('#ef4444')}><XCircle size={11} /> Rejected</span>
 
-  return (
+  return (<>
     <div className="anim-2">
       {/* ── What needs me now ── */}
       <div style={{ display: 'grid', gridTemplateColumns: 'repeat(auto-fit, minmax(170px,1fr))', gap: 14, marginBottom: 26 }}>
         {loading ? [0, 1, 2, 3].map(i => <StatSkeleton key={i} />) : (
           <>
             {stat(<ClipboardList size={15} />, 'Waiting for grading', totalUngraded, totalUngraded ? '#f59e0b' : '#10b981')}
-            {stat(<Send size={15} />, 'Unpublished results', totalUnpublished, totalUnpublished ? 'var(--accent)' : '#10b981')}
+            {stat(<Send size={15} />, 'Unpublished results', totalUnpublished, totalUnpublished ? 'var(--accent-text)' : '#10b981')}
             {stat(<UserCog size={15} />, 'Teaching assistants', tas.length, '#8b5cf6')}
             {stat(<GraduationCap size={15} />, 'Pending requests', pending, pending ? '#f59e0b' : '#10b981')}
           </>
@@ -184,13 +186,13 @@ export function DoctorHub() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 30 }}>
           {courses.map(c => (
             <div key={c.code} style={rowBox}>
-              <BookOpen size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <BookOpen size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 140 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--t)' }}>{c.title}</div>
               </div>
               <span style={pill(c.ungraded ? '#f59e0b' : 'var(--t3)')}><ClipboardList size={11} /> {c.ungraded} to grade</span>
-              <span style={pill(c.unpublished ? 'var(--accent)' : 'var(--t3)')}><Send size={11} /> {c.unpublished} unpublished</span>
+              <span style={pill(c.unpublished ? 'var(--accent-text)' : 'var(--t3)')}><Send size={11} /> {c.unpublished} unpublished</span>
               <span style={pill('var(--t3)')}><Users size={11} /> {c.students}</span>
               <Button href={`/courses/${c.code.toLowerCase()}/gradebook`} size="sm" variant="subtle">Gradebook</Button>
               <Button href={`/courses/${c.code.toLowerCase()}/assignments`} size="sm">Assignments</Button>
@@ -220,16 +222,17 @@ export function DoctorHub() {
                     <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap', marginBottom: 12 }}>
                       <UserCog size={15} style={{ color: '#8b5cf6' }} />
                       <span style={{ fontSize: 14, fontWeight: 700, color: 'var(--t)' }}>{t.name}</span>
-                      <span style={pill(t.role_in_course === 'master' ? '#8b5cf6' : '#06b6d4')}>{t.role_in_course}</span>
-                      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--accent)', fontWeight: 800 }}>{t.course}</span>
+                      <span style={pill(t.role_in_course === 'master' ? '#a78bfa' : '#06b6d4')}>{t.role_in_course}</span>
+                      <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', color: 'var(--accent-text)', fontWeight: 800 }}>{t.course}</span>
                       {t.caps_expire_at && (
                         <span style={pill(expired ? '#ef4444' : '#f59e0b')}>
                           <Hourglass size={10} /> {expired ? 'expired' : 'until'} {t.caps_expire_at.slice(0, 10)}
                         </span>
                       )}
-                      <button onClick={() => removeTA(t)} disabled={saving === t.id} title="Remove from course"
-                        style={{ marginLeft: 'auto', background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', padding: 4 }}>
-                        <Trash2 size={14} />
+                      <button disabled={saving === t.id} title="Remove from course" aria-label={`Remove ${t.name} from ${t.course}`} className={deleteBtn}
+                        onClick={() => setAsk({ title: `Remove ${t.name}?`, text: `They lose their place and their permissions in ${t.course}.`, yes: 'Remove', run: () => removeTA(t) })}
+                        style={{ marginLeft: 'auto' }}>
+                        <Trash2 size={15} />
                       </button>
                     </div>
 
@@ -249,15 +252,9 @@ export function DoctorHub() {
                       {DELEGABLE.map(cap => {
                         const on = e.caps.includes(cap)
                         return (
-                          <button key={cap}
+                          <button key={cap} className="chip" aria-pressed={on}
                             onClick={() => setEditor(t.id, { caps: on ? e.caps.filter(c => c !== cap) : [...e.caps, cap] })}
-                            style={{
-                              padding: '6px 12px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-                              fontFamily: 'var(--font)',
-                              background: on ? 'rgba(139,92,246,0.15)' : 'var(--s3)',
-                              border: `1px solid ${on ? '#8b5cf6' : 'var(--br)'}`,
-                              color: on ? '#a78bfa' : 'var(--t3)',
-                            }}>
+                            style={on ? { background: 'rgba(139,92,246,0.15)', borderColor: '#8b5cf6', color: '#a78bfa' } : undefined}>
                             {cap}
                           </button>
                         )
@@ -265,9 +262,9 @@ export function DoctorHub() {
 
                       <input type="date" value={e.expiry}
                         onChange={ev => setEditor(t.id, { expiry: ev.target.value })}
-                        title="Delegation expires (optional)"
+                        title="Delegation expires (optional)" aria-label="Delegation expires (optional)"
                         style={{ ...selectStyle, width: 140 }} />
-                      <input value={e.reason} placeholder="Reason (audited)…"
+                      <input value={e.reason} placeholder="Reason (audited)…" aria-label="Reason"
                         onChange={ev => setEditor(t.id, { reason: ev.target.value })}
                         style={{ ...selectStyle, flex: 1, minWidth: 140 }} />
                       <Button size="sm" onClick={() => saveTA(t)} disabled={saving === t.id}>
@@ -291,7 +288,7 @@ export function DoctorHub() {
               <div key={r.id} style={{ ...rowBox, padding: '11px 15px' }}>
                 <GraduationCap size={15} style={{ color: 'var(--t3)', flexShrink: 0 }} />
                 <span style={{ flex: 1, fontSize: 13.5, color: 'var(--t)', fontWeight: 600 }}>
-                  <span style={{ color: 'var(--accent)', fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{r.course?.code}</span>
+                  <span style={{ color: 'var(--accent-text)', fontFamily: 'var(--font-mono)', fontWeight: 800 }}>{r.course?.code}</span>
                   {' '}— {r.course?.title}
                 </span>
                 {statusPill(r.status)}
@@ -301,8 +298,13 @@ export function DoctorHub() {
         </>
       )}
     </div>
-  )
+    {/* Outside .anim-2: its transform would hold a fixed window inside the hub instead of the screen. */}
+    <Confirm ask={ask} onClose={() => setAsk(null)} />
+  </>)
 }
+
+// A trash button shared by the hubs: quiet, and red only under the pointer.
+export const deleteBtn = 'btn-subtle btn-icon !text-[color:var(--t2)] [@media(hover:hover)]:hover:!text-[#ff7b7b]'
 
 // Skeleton stat card — shown while a hub's data loads so it never flashes a false "0".
 export function StatSkeleton() {
@@ -327,10 +329,10 @@ const emptyBox: React.CSSProperties = {
   padding: 26, textAlign: 'center', marginBottom: 30,
 }
 const selectStyle: React.CSSProperties = {
-  background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 9,
-  color: 'var(--t)', fontSize: 12.5, padding: '7px 10px', fontFamily: 'var(--font)', outline: 'none',
+  background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 10, minHeight: 38,
+  color: 'var(--t)', fontSize: 13, padding: '7px 11px', fontFamily: 'var(--font)', outline: 'none',
 }
 const pill = (color: string): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px',
-  borderRadius: 8, border: `1px solid ${color}`, color, fontSize: 11, fontWeight: 700,
+  borderRadius: 8, border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`, color, fontSize: 11.5, fontWeight: 700,
 })

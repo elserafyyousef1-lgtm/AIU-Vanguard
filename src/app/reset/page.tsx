@@ -12,11 +12,7 @@ const input: React.CSSProperties = {
   width: '100%', padding: '11px 14px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)',
   color: 'var(--t)', fontSize: 16, fontFamily: 'var(--font)', outline: 'none', boxSizing: 'border-box',
 }
-const main: React.CSSProperties = {
-  width: '100%', padding: 13, borderRadius: 12, background: 'linear-gradient(135deg, var(--accent), var(--accent-2))', color: 'white',
-  border: 'none', fontSize: 15, fontWeight: 700, fontFamily: 'var(--font)', cursor: 'pointer', textDecoration: 'none', boxSizing: 'border-box',
-  display: 'flex', alignItems: 'center', justifyContent: 'center', gap: 8,
-}
+const wide: React.CSSProperties = { display: 'flex', width: '100%' }
 
 export default function ResetPage() {
   const supabase = createClient()
@@ -75,14 +71,14 @@ export default function ResetPage() {
             <p style={{ fontSize: 14, color: 'var(--t2)', lineHeight: 1.6, textAlign: 'center', marginBottom: 20 }}>
               A link works once, for 30 minutes. Ask Yousef Elserafy, the site owner, for a new one.
             </p>
-            <Link href="/login" style={main}>Go to sign in</Link>
+            <Link href="/login" className="btn-primary" style={wide}>Go to sign in</Link>
           </>)}
 
           {state === 'unsure' && (<>
             <p style={{ fontSize: 14, color: 'var(--t2)', lineHeight: 1.6, textAlign: 'center', marginBottom: 20 }}>
               It was probably saved the first time. If it does not work, ask Yousef Elserafy, the site owner, for a new link.
             </p>
-            <Link href="/login" style={main}>Go to sign in</Link>
+            <Link href="/login" className="btn-primary" style={wide}>Go to sign in</Link>
           </>)}
 
           {done && (<>
@@ -92,7 +88,7 @@ export default function ResetPage() {
             </p>
             {done.otherAccount
               ? <p role="status" style={{ fontSize: 14, color: 'var(--t)', lineHeight: 1.6, textAlign: 'center' }}>Somebody else is signed in on this browser. Close this page and sign in on your own phone.</p>
-              : <Link href="/login" style={main}>Sign in</Link>}
+              : <Link href="/login" className="btn-primary" style={wide}>Sign in</Link>}
           </>)}
 
           {state === 'form' && (
@@ -100,8 +96,8 @@ export default function ResetPage() {
               <div>
                 <label htmlFor="new-password" style={{ fontSize: 12, fontWeight: 600, color: 'var(--t2)', display: 'block', marginBottom: 6 }}>New password (at least 8 characters)</label>
                 <div style={{ position: 'relative' }}>
-                  <input id="new-password" type={show ? 'text' : 'password'} autoComplete="new-password" required autoFocus value={pw} onChange={e => setPw(e.target.value)} style={{ ...input, paddingRight: 42 }} />
-                  <button type="button" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'} style={{ position: 'absolute', right: 8, top: '50%', transform: 'translateY(-50%)', background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', padding: 6, display: 'flex' }}>
+                  <input id="new-password" type={show ? 'text' : 'password'} autoComplete="new-password" required autoFocus value={pw} onChange={e => setPw(e.target.value)} style={{ ...input, paddingRight: 48 }} />
+                  <button type="button" onClick={() => setShow(s => !s)} aria-label={show ? 'Hide password' : 'Show password'} className="icon-btn" style={{ position: 'absolute', right: 2, top: '50%', transform: 'translateY(-50%)' }}>
                     {show ? <EyeOff size={16} /> : <Eye size={16} />}
                   </button>
                 </div>
@@ -111,7 +107,7 @@ export default function ResetPage() {
                 <input id="new-password-2" type={show ? 'text' : 'password'} autoComplete="new-password" required value={pw2} onChange={e => setPw2(e.target.value)} style={input} />
               </div>
               {error && <p role="alert" style={{ fontSize: 13, color: '#f59e0b', lineHeight: 1.5 }}>{error}</p>}
-              <button type="submit" disabled={busy} style={{ ...main, opacity: busy ? 0.7 : 1 }}>{busy && <Loader2 size={16} className="animate-spin" />} Save the new password</button>
+              <button type="submit" disabled={busy} className="btn-primary" style={{ ...wide, opacity: 1 }}>{busy && <Loader2 size={16} className="animate-spin" />} Save the new password</button>
               <p style={{ fontSize: 12, color: 'var(--t3)', lineHeight: 1.5, textAlign: 'center' }}>Every device that is signed in now is out within an hour.</p>
             </form>
           )}

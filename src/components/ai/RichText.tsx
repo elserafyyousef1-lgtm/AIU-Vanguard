@@ -38,13 +38,13 @@ function CopyBtn({ text, label }: { text: string; label: string }) {
   return (
     <button type="button" aria-label={label} title={label}
       onClick={async () => { if (await copyText(text)) { setOk(true); setTimeout(() => setOk(false), 1500) } }}
-      style={{ display: 'inline-flex', alignItems: 'center', gap: 4, padding: '3px 7px', borderRadius: 6, background: 'transparent', border: 'none', color: ok ? '#3fae6a' : 'var(--t3)', cursor: 'pointer', fontSize: 11, fontFamily: 'var(--font)' }}>
-      {ok ? <Check size={12} /> : <Copy size={12} />} {ok ? 'Copied' : 'Copy'}
+      style={{ display: 'inline-flex', alignItems: 'center', gap: 6, minHeight: 38, padding: '8px 10px', borderRadius: 10, background: 'transparent', border: 'none', color: ok ? '#3fae6a' : 'var(--t2)', cursor: 'pointer', fontSize: 12, fontFamily: 'var(--font)' }}>
+      {ok ? <Check size={14} /> : <Copy size={14} />} {ok ? 'Copied' : 'Copy'}
     </button>
   )
 }
 
-const barStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '3px 6px 3px 12px', background: 'var(--s2)', borderBottom: '1px solid var(--br)', fontSize: 11, color: 'var(--t3)', fontFamily: 'var(--font-mono)' }
+const barStyle: React.CSSProperties = { display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '0 2px 0 13px', background: 'var(--s2)', borderBottom: '1px solid var(--br)', fontSize: 11, color: 'var(--t3)', fontFamily: 'var(--font-mono)' }
 
 // Normalize the LaTeX delimiters some models emit (\[ \], \( \)) to $$ and $ so they render.
 function normalizeMath(s: string): string {
@@ -66,12 +66,12 @@ function inline(text: string, k: string): React.ReactNode[] {
     } else if (t.startsWith('**')) {
       out.push(<strong key={k + i} style={{ fontWeight: 700, color: 'var(--t)' }}>{inline(t.slice(2, -2), k + i + 'b')}</strong>)
     } else if (t.startsWith('`')) {
-      out.push(<code key={k + i} style={{ background: 'var(--s4)', padding: '1.5px 5px', borderRadius: 5, fontFamily: 'var(--font-mono)', fontSize: '0.86em' }}>{t.slice(1, -1)}</code>)
+      out.push(<code key={k + i} style={{ background: 'var(--s4)', padding: '1.5px 5px', borderRadius: 5, fontFamily: 'var(--font-mono)', fontSize: 'max(11px, 0.86em)' }}>{t.slice(1, -1)}</code>)
     } else {
       const mm = t.match(/^\[([^\]]+)\]\(([^)\s]+)\)$/)!
       const href = safeHref(mm[2])
       out.push(href
-        ? <a key={k + i} href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-2)', textDecoration: 'underline', textUnderlineOffset: 2 }}>{mm[1]}</a>
+        ? <a key={k + i} href={href} target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-text)', textDecoration: 'underline', textUnderlineOffset: 2 }}>{mm[1]}</a>
         : mm[1])
     }
     last = m.index + t.length; i++
@@ -149,9 +149,9 @@ function renderProse(text: string, key: string): React.ReactNode[] {
         <div key={key + 't' + blocks.length} style={{ margin: '8px 0', border: '1px solid var(--br)', borderRadius: 10, overflow: 'hidden' }}>
           <div dir="ltr" style={{ ...barStyle, justifyContent: 'flex-end' }}><CopyBtn label="Copy table" text={[header, ...rows].map((r) => r.join('\t')).join('\n')} /></div>
           <div style={{ overflowX: 'auto' }}>
-          <table dir={textDir(header.join(' ')) === 'rtl' ? 'rtl' : 'ltr'} style={{ width: '100%', borderCollapse: 'collapse', fontSize: '0.92em' }}>
+          <table dir={textDir(header.join(' ')) === 'rtl' ? 'rtl' : 'ltr'} style={{ width: '100%', borderCollapse: 'collapse', fontSize: 'max(11.5px, 0.92em)' }}>
             <thead><tr>{header.map((h, x) => (
-              <th key={x} style={{ textAlign: 'start', padding: '7px 11px', background: 'var(--s2)', color: 'var(--t)', fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: '0.9em', letterSpacing: '0.02em', borderBottom: '1px solid var(--br2)', whiteSpace: 'nowrap' }}><span dir={textDir(h)} style={{ display: 'inline-block' }}>{inline(h, key + 'th' + x)}</span></th>
+              <th key={x} style={{ textAlign: 'start', padding: '7px 11px', background: 'var(--s2)', color: 'var(--t)', fontWeight: 700, fontFamily: 'var(--font-mono)', fontSize: 'max(11.5px, 0.9em)', letterSpacing: '0.02em', borderBottom: '1px solid var(--br2)', whiteSpace: 'nowrap' }}><span dir={textDir(h)} style={{ display: 'inline-block' }}>{inline(h, key + 'th' + x)}</span></th>
             ))}</tr></thead>
             <tbody>{rows.map((r, y) => (
               <tr key={y} style={{ background: y % 2 ? 'rgba(127,127,127,0.05)' : 'transparent' }}>{r.map((c, x) => (
@@ -189,7 +189,7 @@ function renderProse(text: string, key: string): React.ReactNode[] {
         <div key={key + 'q' + li} dir={textDir(quote.join(' ').slice(m0 ? m0[0].length : 0))} style={{ margin: '9px 0', padding: '9px 13px', background: 'var(--s2)', borderInlineStart: `3px solid ${accent}`, borderStartEndRadius: 8, borderEndEndRadius: 8, color: 'var(--t2)', fontSize: '0.96em', lineHeight: 1.6 }}>
           {quote.map((q, x) => {
             if (x === 0 && m0) {
-              return <div key={x}><strong style={{ color: accent, fontWeight: 700 }}>{q.slice(0, m0[0].length)}</strong>{inline(q.slice(m0[0].length), key + 'qi' + x)}</div>
+              return <div key={x}><strong style={{ color: accent === 'var(--accent)' ? 'var(--accent-text)' : accent, fontWeight: 700 }}>{q.slice(0, m0[0].length)}</strong>{inline(q.slice(m0[0].length), key + 'qi' + x)}</div>
             }
             return <div key={x}>{inline(q, key + 'qi' + x)}</div>
           })}
@@ -245,7 +245,7 @@ export const RichText = memo(function RichText({ content }: { content: string })
       blocks.push(
         <div key={'c' + pi} dir="ltr" style={{ margin: '8px 0', border: '1px solid var(--br2)', borderRadius: 10, overflow: 'hidden' }}>
           <div style={barStyle}><span>{lang || 'code'}</span><CopyBtn label="Copy code" text={code} /></div>
-          <pre style={{ background: 'var(--s1)', padding: '11px 13px', overflowX: 'auto', fontSize: '0.88em', fontFamily: 'var(--font-mono)', margin: 0, lineHeight: 1.6, color: 'var(--t2)' }}>
+          <pre style={{ background: 'var(--s1)', padding: '11px 13px', overflowX: 'auto', fontSize: 'max(11px, 0.88em)', fontFamily: 'var(--font-mono)', margin: 0, lineHeight: 1.6, color: 'var(--t2)' }}>
             <code>{code}</code>
           </pre>
         </div>
@@ -259,7 +259,7 @@ export const RichText = memo(function RichText({ content }: { content: string })
       // An opening $$ with no closing one yet (still streaming): show the source quietly instead of
       // letting KaTeX flash a red error until the rest arrives.
       if (si % 2 === 1 && si === segs.length - 1) {
-        if (seg.trim()) blocks.push(<div key={'p' + pi + '-' + si} dir="ltr" style={{ margin: '12px 0', padding: '10px 14px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 12, overflowX: 'auto', fontFamily: 'var(--font-mono)', fontSize: '0.84em', color: 'var(--t3)' }}>{seg.trim()}</div>)
+        if (seg.trim()) blocks.push(<div key={'p' + pi + '-' + si} dir="ltr" style={{ margin: '12px 0', padding: '10px 14px', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 12, overflowX: 'auto', fontFamily: 'var(--font-mono)', fontSize: 'max(11px, 0.84em)', color: 'var(--t3)' }}>{seg.trim()}</div>)
         return
       }
       if (si % 2 === 1) {
@@ -273,7 +273,7 @@ export const RichText = memo(function RichText({ content }: { content: string })
             background: boxed ? 'rgba(201,128,58,0.09)' : 'var(--s2)',
             border: boxed ? '1.5px solid rgba(201,128,58,0.5)' : '1px solid var(--br)',
             borderRadius: 12, overflowX: 'auto' }}>
-            {boxed && <div style={{ fontFamily: 'var(--font-mono)', fontSize: '0.62em', letterSpacing: '0.12em', textTransform: 'uppercase', color: '#c9803a', fontWeight: 700, marginBottom: 4 }}>Final answer · الإجابة النهائية</div>}
+            {boxed && <div style={{ fontFamily: 'var(--font-mono)', fontSize: 11.5, textTransform: 'uppercase', color: '#c9803a', fontWeight: 700, marginBottom: 4 }}>Final answer · الإجابة النهائية</div>}
             <div style={{ textAlign: 'center' }} dangerouslySetInnerHTML={{ __html: math(tex, true) }} />
           </div>
         )

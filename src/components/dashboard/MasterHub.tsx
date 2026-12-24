@@ -113,9 +113,9 @@ export function MasterHub() {
         <div style={{ display: 'flex', flexDirection: 'column', gap: 10, marginBottom: 30 }}>
           {courses.map(c => (
             <div key={c.code} style={rowBox}>
-              <BookOpen size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+              <BookOpen size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
               <div style={{ flex: 1, minWidth: 140 }}>
-                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
+                <div style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{c.code}</div>
                 <div style={{ fontSize: 14, fontWeight: 700, color: 'var(--t)' }}>{c.title}</div>
               </div>
               {c.weeks === 0
@@ -137,7 +137,7 @@ export function MasterHub() {
             {docs.map(d => (
               <div key={d.id} style={{ ...rowBox, padding: '11px 15px' }}>
                 <FileText size={14} style={{ color: 'var(--t3)', flexShrink: 0 }} />
-                <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent)' }}>{d.course}</span>
+                <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-text)' }}>{d.course}</span>
                 <span style={{ flex: 1, fontSize: 13.5, color: 'var(--t)', fontWeight: 600, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{d.title}</span>
                 {d.status === 'ready'
                   ? <span style={pill('#10b981')}><CheckCircle2 size={11} /> in AI tutor</span>
@@ -162,5 +162,5 @@ const emptyBox: React.CSSProperties = {
 }
 const pill = (color: string): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px',
-  borderRadius: 8, border: `1px solid ${color}`, color, fontSize: 11, fontWeight: 700,
+  borderRadius: 8, border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`, color, fontSize: 11.5, fontWeight: 700,
 })

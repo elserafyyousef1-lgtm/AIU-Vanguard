@@ -76,11 +76,11 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', overflowY: 'auto' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: 'min(620px,100%)', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18, boxShadow: '0 30px 90px rgba(0,0,0,0.6)', animation: 'scaleIn 0.2s var(--ease-spring) both' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--br)' }}>
-          <div>
-            <h2 style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--t)' }}>Grade: {assignment.title}</h2>
+          <div style={{ minWidth: 0 }}>
+            <h2 style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--t)', overflowWrap: 'anywhere' }}>Grade: {assignment.title}</h2>
             <div style={{ fontSize: 12, color: 'var(--t3)', marginTop: 2 }}>{subs.length} submission{subs.length === 1 ? '' : 's'} · {assignment.max_points} pts</div>
           </div>
-          <button onClick={onClose} style={iconBtn} aria-label="Close"><X size={18} /></button>
+          <button onClick={onClose} className="icon-btn" style={{ margin: '-4px -8px -4px 0' }} aria-label="Close"><X size={18} /></button>
         </div>
 
         <div style={{ padding: 16, display: 'flex', flexDirection: 'column', gap: 8, maxHeight: '70vh', overflowY: 'auto' }}>
@@ -93,9 +93,9 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
             const isOpen = open === s.student_id
             return (
               <div key={s.id} style={{ border: '1px solid var(--br)', borderRadius: 12, overflow: 'hidden' }}>
-                <button onClick={() => expand(s)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', background: 'var(--s3)', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
+                <button data-flat aria-expanded={isOpen} onClick={() => expand(s)} style={{ width: '100%', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', background: 'var(--s3)', border: 'none', cursor: 'pointer', textAlign: 'left' }}>
                   {isOpen ? <ChevronDown size={15} style={{ color: 'var(--t3)' }} /> : <ChevronRight size={15} style={{ color: 'var(--t3)' }} />}
-                  <span style={{ flex: 1, fontWeight: 700, color: 'var(--t)', fontSize: 13.5 }}>{names[s.student_id] || 'Student'}</span>
+                  <span style={{ flex: 1, minWidth: 0, overflowWrap: 'anywhere', fontWeight: 700, color: 'var(--t)', fontSize: 13.5 }}>{names[s.student_id] || 'Student'}</span>
                   {s.is_late && <span style={{ display: 'inline-flex', alignItems: 'center', gap: 3, fontSize: 11, color: '#ef4444' }}><AlertTriangle size={11} /> Late</span>}
                   {g?.score != null
                     ? <span style={{ fontSize: 12.5, fontWeight: 800, color: '#10b981' }}>{g.score}/{assignment.max_points}</span>
@@ -109,24 +109,24 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
                     </div>
                     {s.file_name && (
                       <a href={signed[s.id] || undefined} target="_blank" rel="noopener noreferrer"
-                        style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: signed[s.id] ? 'var(--accent)' : 'var(--t3)', textDecoration: 'none' }}>
-                        <FileText size={15} /> {s.file_name} {signed[s.id] && <Download size={13} />}
+                        style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 0', margin: '-5px 0', fontSize: 13, color: signed[s.id] ? 'var(--accent-text)' : 'var(--t3)', textDecoration: 'none' }}>
+                        <FileText size={15} style={{ flexShrink: 0 }} /> <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{s.file_name}</span> {signed[s.id] && <Download size={13} style={{ flexShrink: 0 }} />}
                       </a>
                     )}
                     {s.text_answer && (
                       <div style={{ background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 10, padding: 12, fontSize: 13, color: 'var(--t2)', whiteSpace: 'pre-wrap', lineHeight: 1.6, maxHeight: 200, overflowY: 'auto' }}>{s.text_answer}</div>
                     )}
                     <div style={{ display: 'flex', gap: 10, alignItems: 'flex-end', flexWrap: 'wrap' }}>
-                      <div style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <label style={lbl}>Score (/{assignment.max_points})</label>
+                      <label style={{ display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span style={lbl}>Score (/{assignment.max_points})</span>
                         <input value={score} onChange={e => setScore(e.target.value)} inputMode="decimal" style={{ ...inp, width: 110 }} />
-                      </div>
-                      <div style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}>
-                        <label style={lbl}>Feedback (visible to student)</label>
+                      </label>
+                      <label style={{ flex: 1, minWidth: 200, display: 'flex', flexDirection: 'column', gap: 6 }}>
+                        <span style={lbl}>Feedback (visible to student)</span>
                         <textarea value={feedback} onChange={e => setFeedback(e.target.value)} rows={2} style={{ ...inp, resize: 'vertical' }} placeholder="Well done / fix the join…" />
-                      </div>
+                      </label>
                     </div>
-                    <button onClick={() => saveGrade(s)} disabled={busy} style={{ alignSelf: 'flex-start', display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>
+                    <button onClick={() => saveGrade(s)} disabled={busy} className="btn-primary btn-sm" style={{ alignSelf: 'flex-start' }}>
                       {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {g ? 'Update grade' : 'Save grade'}
                     </button>
                   </div>
@@ -137,7 +137,7 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', padding: '14px 22px', borderTop: '1px solid var(--br)' }}>
-          <button onClick={onClose} style={btnGhost}>Done</button>
+          <button onClick={onClose} className="btn-subtle btn-sm">Done</button>
         </div>
       </div>
     </div>
@@ -146,5 +146,3 @@ export function GradingPanel({ assignment, onClose, onSaved }: { assignment: Ass
 
 const inp: React.CSSProperties = { boxSizing: 'border-box', padding: '9px 12px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }
 const lbl: React.CSSProperties = { fontSize: 11, fontWeight: 700, color: 'var(--t3)', textTransform: 'uppercase', letterSpacing: '0.05em' }
-const iconBtn: React.CSSProperties = { display: 'flex', padding: 6, borderRadius: 8, background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer' }
-const btnGhost: React.CSSProperties = { padding: '9px 16px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }

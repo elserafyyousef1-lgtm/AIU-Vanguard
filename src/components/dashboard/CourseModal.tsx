@@ -101,7 +101,7 @@ export function CourseModal({ course, onClose, onSaved }: { course: CourseRow | 
         {/* Header */}
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--br)' }}>
           <h2 style={{ fontSize: 17, fontWeight: 800, color: 'var(--t)' }}>{isEdit ? `Edit ${course!.code}` : 'Create Course'}</h2>
-          <button onClick={onClose} style={iconBtn} aria-label="Close"><X size={18} /></button>
+          <button onClick={onClose} className="icon-btn" style={{ margin: '-6px -8px -6px 0' }} aria-label="Close"><X size={18} /></button>
         </div>
 
         {/* Body */}
@@ -128,22 +128,23 @@ export function CourseModal({ course, onClose, onSaved }: { course: CourseRow | 
           <Field label="Tags (comma-separated)"><input value={tags} onChange={e => setTags(e.target.value)} placeholder="SQL, Normalization, ER Diagrams" style={inp} /></Field>
 
           <Field label="Color">
-            <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', alignItems: 'center' }}>
+            {/* The square looks 28px, the button around it is 38px: easy to hit without a wall of colour. */}
+            <div style={{ display: 'flex', flexWrap: 'wrap', alignItems: 'center' }}>
               {COLORS.map(c => (
-                <button key={c} onClick={() => setColor(c)} title={c}
-                  style={{ width: 28, height: 28, borderRadius: 8, background: c, border: color === c ? '2px solid var(--t)' : '2px solid transparent', cursor: 'pointer' }} />
+                <button key={c} onClick={() => setColor(c)} title={c} aria-label={`Color ${c}`} aria-pressed={color === c}
+                  style={{ width: 38, height: 38, padding: 3, borderRadius: 12, backgroundColor: c, backgroundClip: 'content-box', border: color === c ? '2px solid var(--t)' : '2px solid transparent', cursor: 'pointer' }} />
               ))}
-              <input value={color} onChange={e => setColor(e.target.value)} style={{ ...inp, width: 104, fontFamily: 'var(--font-mono)' }} />
+              <input value={color} onChange={e => setColor(e.target.value)} aria-label="Color code" style={{ ...inp, width: 104, marginInlineStart: 5, fontFamily: 'var(--font-mono)' }} />
             </div>
           </Field>
 
           <Field label="Icon">
             <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', alignItems: 'center' }}>
               {ICONS.map(e => (
-                <button key={e} onClick={() => setIcon(e)}
-                  style={{ width: 34, height: 34, borderRadius: 8, fontSize: 18, background: icon === e ? 'var(--s4)' : 'var(--s3)', border: icon === e ? '1px solid var(--accent)' : '1px solid var(--br)', cursor: 'pointer' }}>{e}</button>
+                <button key={e} onClick={() => setIcon(e)} aria-pressed={icon === e}
+                  style={{ width: 38, height: 38, borderRadius: 10, fontSize: 18, background: icon === e ? 'var(--s4)' : 'var(--s3)', border: icon === e ? '1px solid var(--accent)' : '1px solid var(--br)', cursor: 'pointer' }}>{e}</button>
               ))}
-              <input value={icon} onChange={e => setIcon(e.target.value)} maxLength={4} style={{ ...inp, width: 60, textAlign: 'center' }} />
+              <input value={icon} onChange={e => setIcon(e.target.value)} maxLength={4} aria-label="Icon" style={{ ...inp, width: 60, textAlign: 'center' }} />
             </div>
           </Field>
 
@@ -158,9 +159,9 @@ export function CourseModal({ course, onClose, onSaved }: { course: CourseRow | 
         </div>
 
         {/* Footer */}
-        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 22px', borderTop: '1px solid var(--br)', position: 'sticky', bottom: 0, background: 'var(--s2)' }}>
-          <button onClick={onClose} style={btnGhost}>Cancel</button>
-          <button onClick={save} disabled={busy} style={btnPrimary}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 22px', borderTop: '1px solid var(--br)', position: 'sticky', bottom: 0, background: 'var(--s2)', borderRadius: '0 0 17px 17px' }}>
+          <button onClick={onClose} className="btn-subtle btn-sm">Cancel</button>
+          <button onClick={save} disabled={busy} className="btn-primary btn-sm">
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Save size={15} />} {isEdit ? 'Save changes' : 'Create course'}
           </button>
         </div>
@@ -180,17 +181,10 @@ function Field({ label, children, flex }: { label: string; children: React.React
 
 function Toggle({ label, icon, on, set }: { label: string; icon: React.ReactNode; on: boolean; set: (v: boolean) => void }) {
   return (
-    <button onClick={() => set(!on)} style={{
-      display: 'flex', alignItems: 'center', gap: 8, padding: '9px 14px', borderRadius: 10,
-      background: on ? 'rgba(224,38,75,0.12)' : 'var(--s3)', border: on ? '1px solid var(--accent-br)' : '1px solid var(--br)',
-      color: on ? 'var(--accent)' : 'var(--t2)', cursor: 'pointer', fontSize: 13, fontWeight: 600, fontFamily: 'var(--font)',
-    }}>
+    <button onClick={() => set(!on)} className="chip" aria-pressed={on}>
       {icon} {label} <span style={{ fontSize: 11, opacity: 0.85 }}>{on ? 'ON' : 'OFF'}</span>
     </button>
   )
 }
 
 const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }
-const iconBtn: React.CSSProperties = { display: 'flex', padding: 6, borderRadius: 8, background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer' }
-const btnGhost: React.CSSProperties = { padding: '9px 16px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }
-const btnPrimary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }

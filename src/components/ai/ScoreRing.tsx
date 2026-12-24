@@ -33,7 +33,7 @@ export function ScoreRing({ pct, score, total, size = 138 }: { pct: number; scor
           <div style={{ fontSize: 12.5, color: 'var(--t3)', marginTop: 3, fontFamily: 'var(--font-mono)' }}>{score} / {total}</div>
         </div>
       </div>
-      <div style={{ fontSize: 12.5, fontWeight: 700, color: col }}>
+      <div style={{ fontSize: 12.5, fontWeight: 700, color: pct >= 40 ? col : 'var(--accent-text)' }}>
         {pct >= 70 ? 'ناجح · Pass' : pct >= 40 ? 'قرّبت — كمّل مذاكرة' : 'محتاج مراجعة'}
       </div>
     </div>

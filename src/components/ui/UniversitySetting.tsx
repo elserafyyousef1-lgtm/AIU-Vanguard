@@ -9,8 +9,8 @@ import { copyText } from '@/lib/ai/markdown'
 import { confirmCode, connectUniversity, finishUniversity, OUTLOOK, RETURN_PATH, sendCode, waitingFor, type MyUniversity, type SwitchState } from '@/lib/university'
 
 const box: React.CSSProperties = { background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginBottom: 22, scrollMarginTop: 90 }
-const main: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 8, padding: '10px 18px', borderRadius: 11, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)', textDecoration: 'none' }
-const quiet: React.CSSProperties = { ...main, background: 'var(--s3)', color: 'var(--t)', border: '1px solid var(--br2)' }
+const main = 'btn-primary btn-sm'
+const quiet = 'btn-subtle btn-sm'
 const field: React.CSSProperties = { flex: '1 1 260px', minWidth: 0, background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 11, padding: '10px 13px', color: 'var(--t)', fontSize: 14, fontFamily: 'var(--font)' }
 const say: React.CSSProperties = { fontSize: 13.5, lineHeight: 1.6, color: 'var(--t2)', marginBottom: 10 }
 
@@ -63,7 +63,7 @@ function CodeForm({ waiting, onLinked }: { waiting: string | null; onLinked: (te
           <label htmlFor="uni-email" style={{ ...say, display: 'block' }}>Your university e-mail, the one you open Outlook with:</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input id="uni-email" type="email" dir="ltr" value={email} onChange={e => setEmail(e.target.value)} placeholder="first.last.2025@aiu.edu.eg" autoComplete="email" autoCapitalize="none" spellCheck={false} maxLength={100} style={field} />
-            <button type="submit" disabled={busy || !email.trim()} style={main}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />} Send me a code</button>
+            <button type="submit" disabled={busy || !email.trim()} className={main}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />} Send me a code</button>
           </div>
         </form>
       ) : (
@@ -71,11 +71,11 @@ function CodeForm({ waiting, onLinked }: { waiting: string | null; onLinked: (te
           <label htmlFor="uni-code" style={{ ...say, display: 'block', overflowWrap: 'anywhere' }}>We sent a code to <b style={{ color: 'var(--t)' }}>{sentTo}</b>. It can take a minute. If you do not see it, look in Junk. It works for 15 minutes.</label>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
             <input id="uni-code" dir="ltr" value={code} onChange={e => setCode(e.target.value)} placeholder="123456" inputMode="numeric" autoComplete="one-time-code" maxLength={12} style={{ ...field, flex: '0 1 170px', letterSpacing: 3, fontFamily: 'var(--font-mono)' }} />
-            <button type="submit" disabled={busy || !code.trim()} style={main}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Confirm</button>
+            <button type="submit" disabled={busy || !code.trim()} className={main}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Check size={15} />} Confirm</button>
           </div>
           <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap', marginTop: 10 }}>
-            <button type="button" onClick={() => void send(sentTo)} disabled={busy || wait > 0} style={{ ...quiet, color: 'var(--t2)' }}>{wait > 0 ? `New code in ${wait}s` : 'Send a new code'}</button>
-            <button type="button" onClick={() => { setEmail(sentTo); setSentTo(null); setProblem('') }} disabled={busy} style={{ ...quiet, color: 'var(--t2)' }}>Change the e-mail</button>
+            <button type="button" onClick={() => void send(sentTo)} disabled={busy || wait > 0} className={quiet} style={{ color: 'var(--t2)', opacity: wait > 0 ? 1 : undefined }}>{wait > 0 ? `New code in ${wait}s` : 'Send a new code'}</button>
+            <button type="button" onClick={() => { setEmail(sentTo); setSentTo(null); setProblem('') }} disabled={busy} className={quiet} style={{ color: 'var(--t2)' }}>Change the e-mail</button>
           </div>
         </form>
       )}
@@ -151,9 +151,9 @@ export function UniversitySetting() {
       ? `ظاهر ليك وللأدمنز بس. جرّبه على إيميلك من فوق، ولو اشتغل افتحه لكل الطلبة.${way === 'microsoft' && me?.email ? ' لو إيميلك مربوط بالفعل بالكود، دوس Disconnect فوق الأول عشان الزرار يظهر.' : ''}${me?.announced ? '' : ' أول مرة تفتحه هيوصل للناس إشعار التحديث، وربط الإيميل أول حاجة فيه.'}`
       : 'مفتوح لكل الطلبة.'}</p>
     <div style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
-      {state === 'test' && <button onClick={() => setup(way, 'on')} disabled={busy} style={main}>افتحه لكل الطلبة</button>}
-      {state === 'on' && <button onClick={() => setup(way, 'test')} disabled={busy} style={quiet}>رجّعه ليّا وللأدمنز بس</button>}
-      <button onClick={() => setup(way, 'off')} disabled={busy} style={{ ...quiet, color: 'var(--t2)' }}>اقفله</button>
+      {state === 'test' && <button onClick={() => setup(way, 'on')} disabled={busy} className={main}>افتحه لكل الطلبة</button>}
+      {state === 'on' && <button onClick={() => setup(way, 'test')} disabled={busy} className={quiet}>رجّعه ليّا وللأدمنز بس</button>}
+      <button onClick={() => setup(way, 'off')} disabled={busy} className={quiet} style={{ color: 'var(--t2)' }}>اقفله</button>
     </div>
   </>)
 
@@ -169,17 +169,17 @@ export function UniversitySetting() {
       {finishing && !note && <p role="status" style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 13.5, color: 'var(--t2)' }}><Loader2 size={15} className="animate-spin" /> Connecting your university account…</p>}
       {note && <p role="status" style={{ fontSize: 13.5, lineHeight: 1.6, marginBottom: 14, color: note.ok ? 'var(--accent-green)' : '#f59e0b' }}>{note.text}</p>}
 
-      {failed && note && <button onClick={() => void refresh()} style={quiet}>Try again</button>}
+      {failed && note && <button onClick={() => void refresh()} className={quiet}>Try again</button>}
 
       {me?.email ? (
         <div style={{ display: 'flex', alignItems: 'center', gap: 10, flexWrap: 'wrap' }}>
           <span style={{ display: 'flex', alignItems: 'center', gap: 7, fontSize: 13.5, color: 'var(--accent-green)', flex: '1 1 200px', minWidth: 0, overflowWrap: 'anywhere' }}><Check size={15} style={{ flexShrink: 0 }} /> {me.email}</span>
-          <a href={OUTLOOK} target="_blank" rel="noopener noreferrer" style={quiet}><Mail size={15} /> Open Outlook <ArrowUpRight size={14} /></a>
-          <button onClick={disconnect} disabled={busy} style={{ ...quiet, color: 'var(--t2)' }}>Disconnect</button>
+          <a href={OUTLOOK} target="_blank" rel="noopener noreferrer" className={quiet}><Mail size={15} /> Open Outlook <ArrowUpRight size={14} /></a>
+          <button onClick={disconnect} disabled={busy} className={quiet} style={{ color: 'var(--t2)' }}>Disconnect</button>
         </div>
       ) : me?.open ? (<>
         {me.microsoft && (
-          <button onClick={connect} disabled={busy} style={{ ...main, cursor: busy ? 'wait' : 'pointer' }}>
+          <button onClick={connect} disabled={busy} className={main} style={{ whiteSpace: 'normal', cursor: busy ? 'wait' : undefined }}>
             {busy ? <Loader2 size={15} className="animate-spin" /> : <Mail size={15} />} Connect my university account
           </button>
         )}
@@ -193,25 +193,25 @@ export function UniversitySetting() {
           <p style={{ margin: '6px 0 0', fontWeight: 700, color: 'var(--t)' }}>١. كود على إيميل الجامعة</p>
           {me.code_state === 'off' ? (<>
             <p style={{ margin: '6px 0 12px' }}>مش محتاج الـ IT. الطالب يكتب إيميل الجامعة، يوصله كود، ويكتبه هنا.</p>
-            <button onClick={() => setup('code', 'test')} disabled={busy} style={main}>شغّله ليّا وللأدمنز</button>
+            <button onClick={() => setup('code', 'test')} disabled={busy} className={main}>شغّله ليّا وللأدمنز</button>
           </>) : switches('code', me.code_state!)}
 
           <p style={{ margin: '18px 0 0', fontWeight: 700, color: 'var(--t)' }}>٢. زرار مايكروسوفت</p>
           {me.state === 'off' ? (<>
             <p style={{ margin: '6px 0 0' }}>محتاج الـ IT بتاع الجامعة. لو بعتولك <bdi>Application ID</bdi> الصقه هنا:</p>
-            <details style={{ margin: '4px 0 12px' }}><summary style={{ cursor: 'pointer', color: 'var(--t3)' }}>لو ادّوني صلاحية أسجّله بنفسي</summary>
+            <details style={{ margin: '0 0 8px' }}><summary style={{ padding: '6px 0', cursor: 'pointer', color: 'var(--t3)' }}>لو ادّوني صلاحية أسجّله بنفسي</summary>
             <ol style={{ margin: '6px 0 0', paddingInlineStart: 22, listStyle: 'decimal' }}>
-              <li>افتح <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent)' }}>صفحة التطبيقات عند مايكروسوفت</a> بإيميل الجامعة، ودوس <bdi>New registration</bdi>.</li>
+              <li>افتح <a href="https://entra.microsoft.com/#view/Microsoft_AAD_RegisteredApps/ApplicationsListBlade" target="_blank" rel="noopener noreferrer" style={{ color: 'var(--accent-text)' }}>صفحة التطبيقات عند مايكروسوفت</a> بإيميل الجامعة، ودوس <bdi>New registration</bdi>.</li>
               <li>الاسم: <bdi>AIU Vanguard</bdi>. واختار <bdi>Single tenant only</bdi>، وبعدها <bdi>Register</bdi>.</li>
               <li>من <bdi>Authentication</bdi> دوس <bdi>Add Redirect URI</bdi>، اختار <bdi>Single-page application</bdi>، والصق اللينك ده:
-                <button onClick={async () => { if (await copyText(window.location.origin + RETURN_PATH)) toast.success('Copied.') }} dir="ltr" style={{ ...quiet, display: 'flex', margin: '6px 0', padding: '8px 12px', fontSize: 12.5, fontFamily: 'var(--font-mono)', maxWidth: '100%', overflowWrap: 'anywhere', textAlign: 'left' }}><Copy size={13} style={{ flexShrink: 0 }} /> {window.location.origin + RETURN_PATH}</button>
+                <button onClick={async () => { if (await copyText(window.location.origin + RETURN_PATH)) toast.success('Copied.') }} dir="ltr" className={quiet} style={{ display: 'flex', justifyContent: 'flex-start', margin: '6px 0', fontSize: 12.5, fontWeight: 500, fontFamily: 'var(--font-mono)', maxWidth: '100%', whiteSpace: 'normal', overflowWrap: 'anywhere', textAlign: 'left' }}><Copy size={13} style={{ flexShrink: 0 }} /> {window.location.origin + RETURN_PATH}</button>
               </li>
               <li>من <bdi>Overview</bdi> انسخ <bdi>Application (client) ID</bdi> والصقه في الخانة اللي تحت.</li>
             </ol></details>
             <form onSubmit={e => { e.preventDefault(); void setup('microsoft', 'test') }} style={{ display: 'flex', gap: 8, flexWrap: 'wrap' }}>
               <input dir="ltr" value={appId} onChange={e => setAppId(e.target.value)} placeholder={me.client_id || 'xxxxxxxx-xxxx-xxxx-xxxx-xxxxxxxxxxxx'} aria-label="Application (client) ID" autoComplete="off" spellCheck={false}
                 style={{ flex: '1 1 260px', minWidth: 0, background: 'var(--s3)', border: '1px solid var(--br)', borderRadius: 11, padding: '10px 13px', color: 'var(--t)', fontSize: 13, fontFamily: 'var(--font-mono)' }} />
-              <button type="submit" disabled={busy || (!appId.trim() && !me.client_id)} style={main}>احفظ وجرّب</button>
+              <button type="submit" disabled={busy || (!appId.trim() && !me.client_id)} className={main}>احفظ وجرّب</button>
             </form>
           </>) : switches('microsoft', me.state)}
         </div>

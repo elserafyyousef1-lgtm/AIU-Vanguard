@@ -86,7 +86,7 @@ export function EnrollmentSection({ userId }: { userId: string }) {
         padding: '13px 16px', borderRadius: 12,
         background: 'var(--s3)', border: '1px solid var(--br)',
       }}>
-        <BookOpen size={16} style={{ color: e ? 'var(--accent)' : 'var(--t3)', flexShrink: 0 }} />
+        <BookOpen size={16} style={{ color: e ? 'var(--accent-text)' : 'var(--t3)', flexShrink: 0 }} />
         <span style={{ flex: 1, minWidth: 90, fontSize: 14, fontWeight: 700, color: 'var(--t)', fontFamily: 'var(--font-mono)' }}>
           {course}
         </span>
@@ -114,7 +114,7 @@ export function EnrollmentSection({ userId }: { userId: string }) {
 
         {e && !e.completed && editable(e) && (
           <>
-            <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--accent)', fontWeight: 600 }}>
+            <span style={{ display: 'flex', alignItems: 'center', gap: 5, fontSize: 12, color: 'var(--accent-text)', fontWeight: 600 }}>
               <Clock size={13} /> Editable for {hoursLeft(e)}h
             </span>
             <button onClick={() => cancelOrRemove(e)} disabled={isBusy} style={{

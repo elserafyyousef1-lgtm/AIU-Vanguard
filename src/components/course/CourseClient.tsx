@@ -42,10 +42,6 @@ export function CourseClient({ course }: Props) {
   const { isAdmin, myCourses } = useAuth()
   const canManage = isAdmin || myCourses.includes(course.slug)
   const legacyTabs = LEGACY_TABS[course.slug] || []
-  const tabs: Tab[] = [
-    ...legacyTabs,
-    ...(course.hasAI ? [{ id: 'ai', label: 'AI Tutor ✦', icon: Sparkles }] : []),
-  ]
   const [activeTab, setActiveTab] = useState(legacyTabs[0]?.id || '')
   const [aiOpen, setAiOpen] = useState(false)
   const [currentLecture, setCurrentLecture] = useState<string | undefined>(undefined)  // for the AI tutor's context
@@ -77,13 +73,13 @@ export function CourseClient({ course }: Props) {
         <div className="anim-1" style={{ marginBottom: 32 }}>
           <div style={{ display: 'flex', alignItems: 'center', gap: 14, marginBottom: 16 }}>
             <div style={{
-              width: 52, height: 52, borderRadius: 14,
+              width: 52, height: 52, borderRadius: 14, flexShrink: 0,
               background: course.colorBg, border: `1px solid ${course.color}44`,
               display: 'flex', alignItems: 'center', justifyContent: 'center', fontSize: 24,
             }}>{course.icon}</div>
-            <div>
+            <div style={{ minWidth: 0 }}>
               <div style={{
-                fontFamily: 'var(--font-mono)', fontSize: 10, color: course.color,
+                fontFamily: 'var(--font-mono)', fontSize: 11, color: course.color,
                 letterSpacing: '0.08em', textTransform: 'uppercase', marginBottom: 3,
               }}>
                 {course.code} · Semester {course.semester}
@@ -102,7 +98,7 @@ export function CourseClient({ course }: Props) {
               {stats.map(({ v, l }) => (
                 <div key={l}>
                   <div style={{ fontWeight: 800, fontSize: 20, color: course.color, fontFamily: 'var(--font-mono)' }}>{v}</div>
-                  <div style={{ fontSize: 10, color: 'var(--t3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{l}</div>
+                  <div style={{ fontSize: 11, color: 'var(--t3)', textTransform: 'uppercase', letterSpacing: '0.06em' }}>{l}</div>
                 </div>
               ))}
             </div>
@@ -114,51 +110,29 @@ export function CourseClient({ course }: Props) {
           display: 'flex', gap: 4, background: 'var(--s2)', border: '1px solid var(--br)',
           borderRadius: 14, padding: 5, marginBottom: 28, overflowX: 'auto', scrollbarWidth: 'none',
         }}>
-          {tabs.map(({ id, label, icon: Icon }) => (
-            <button
-              key={id}
-              onClick={() => id === 'ai' ? setAiOpen(true) : setActiveTab(id)}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 7, padding: '8px 16px', borderRadius: 10, flexShrink: 0,
-                background: activeTab === id && id !== 'ai' ? 'var(--s4)' : 'transparent',
-                border: activeTab === id && id !== 'ai' ? '1px solid var(--br2)' : '1px solid transparent',
-                color: activeTab === id && id !== 'ai' ? 'var(--t)' : 'var(--t2)',
-                fontSize: 13, fontWeight: 500, cursor: 'pointer', transition: 'all 0.15s', fontFamily: 'var(--font)',
-              }}
-            >
+          {legacyTabs.map(({ id, label, icon: Icon }) => (
+            <button key={id} onClick={() => setActiveTab(id)} aria-current={activeTab === id || undefined} style={tabStyle(activeTab === id)}>
               <Icon size={14} />
               {label}
             </button>
           ))}
-          <Link
-            href={`/courses/${course.slug.toLowerCase()}/modules`}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 7, padding: '8px 16px', borderRadius: 10, flexShrink: 0,
-              background: 'transparent', border: '1px solid transparent', color: 'var(--t2)',
-              fontSize: 13, fontWeight: 500, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
-            }}
-          >
+          {course.hasAI && (
+            <>
+              {/* From here on the items open something instead of switching the tab */}
+              {legacyTabs.length > 0 && <span aria-hidden="true" style={{ width: 1, height: 20, alignSelf: 'center', flexShrink: 0, margin: '0 4px', background: 'var(--br2)' }} />}
+              <button onClick={() => setAiOpen(true)} style={tabStyle(false)}>
+                <Sparkles size={14} style={{ color: 'var(--accent-text)' }} /> AI Tutor ✦
+              </button>
+            </>
+          )}
+          <Link href={`/courses/${course.slug.toLowerCase()}/modules`} className="tap" style={tabStyle(false)}>
             <Layers size={14} /> Modules
           </Link>
-          <Link
-            href={`/courses/${course.slug.toLowerCase()}/assignments`}
-            style={{
-              display: 'flex', alignItems: 'center', gap: 7, padding: '8px 16px', borderRadius: 10, flexShrink: 0,
-              background: 'transparent', border: '1px solid transparent', color: 'var(--t2)',
-              fontSize: 13, fontWeight: 500, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
-            }}
-          >
+          <Link href={`/courses/${course.slug.toLowerCase()}/assignments`} className="tap" style={tabStyle(false)}>
             <ClipboardList size={14} /> Assignments
           </Link>
           {canManage && (
-            <Link
-              href={`/courses/${course.slug.toLowerCase()}/gradebook`}
-              style={{
-                display: 'flex', alignItems: 'center', gap: 7, padding: '8px 16px', borderRadius: 10, flexShrink: 0,
-                background: 'transparent', border: '1px solid transparent', color: 'var(--t2)',
-                fontSize: 13, fontWeight: 500, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
-              }}
-            >
+            <Link href={`/courses/${course.slug.toLowerCase()}/gradebook`} className="tap" style={tabStyle(false)}>
               <BarChart3 size={14} /> Gradebook
             </Link>
           )}
@@ -187,6 +161,13 @@ export function CourseClient({ course }: Props) {
   )
 }
 
+// One look for every item of the tab bar, button or link.
+const tabStyle = (on: boolean): React.CSSProperties => ({
+  display: 'flex', alignItems: 'center', gap: 7, minHeight: 40, padding: '8px 16px', borderRadius: 10, flexShrink: 0,
+  background: on ? 'var(--s4)' : 'transparent', border: `1px solid ${on ? 'var(--br2)' : 'transparent'}`,
+  color: on ? 'var(--t)' : 'var(--t2)', fontSize: 13, fontWeight: 500, cursor: 'pointer', textDecoration: 'none', fontFamily: 'var(--font)',
+})
+
 // Default landing for any DB course without legacy static content — points to Modules.
 function CourseOverview({ course }: { course: Course }) {
   const card: React.CSSProperties = { background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22 }
@@ -205,16 +186,16 @@ function CourseOverview({ course }: { course: Course }) {
           <p style={{ color: 'var(--t2)', fontSize: 14, lineHeight: 1.7, whiteSpace: 'pre-wrap' }}>{course.requirements}</p>
         </div>
       )}
-      <Link href={`/courses/${course.slug.toLowerCase()}/modules`}
+      <Link href={`/courses/${course.slug.toLowerCase()}/modules`} className="card-lift"
         style={{ ...card, display: 'flex', alignItems: 'center', gap: 13, textDecoration: 'none', borderColor: 'var(--accent-br)' }}>
-        <div style={{ width: 40, height: 40, borderRadius: 11, background: 'var(--accent-bg, rgba(224,38,75,0.1))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent)', flexShrink: 0 }}>
+        <div style={{ width: 40, height: 40, borderRadius: 11, background: 'var(--accent-bg, rgba(224,38,75,0.1))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'var(--accent-text)', flexShrink: 0 }}>
           <Layers size={20} />
         </div>
         <div style={{ flex: 1, minWidth: 0 }}>
           <div style={{ fontWeight: 800, color: 'var(--t)', fontSize: 15 }}>Course Modules</div>
           <div style={{ fontSize: 13, color: 'var(--t2)' }}>All lectures, files, videos and assignments — organised by week.</div>
         </div>
-        <ArrowRight size={18} style={{ color: 'var(--accent)', flexShrink: 0 }} />
+        <ArrowRight size={18} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
       </Link>
     </div>
   )

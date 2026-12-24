@@ -164,12 +164,12 @@ export function GuiderHub() {
             const expired = a.caps_expire_at && new Date(a.caps_expire_at) < new Date()
             return (
               <div key={a.course} style={rowBox}>
-                <BookOpen size={16} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)', minWidth: 70 }}>{a.course}</span>
+                <BookOpen size={16} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+                <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)', minWidth: 70 }}>{a.course}</span>
                 <span style={pill('#06b6d4')}>posts & replies</span>
-                {caps.includes('grade') && <span style={pill('#8b5cf6')}>grading</span>}
-                {caps.includes('content') && <span style={pill('#8b5cf6')}>content</span>}
-                {caps.includes('structure') && <span style={pill('#8b5cf6')}>structure</span>}
+                {caps.includes('grade') && <span style={pill('#a78bfa')}>grading</span>}
+                {caps.includes('content') && <span style={pill('#a78bfa')}>content</span>}
+                {caps.includes('structure') && <span style={pill('#a78bfa')}>structure</span>}
                 {a.caps_expire_at && (
                   <span style={pill(expired ? '#ef4444' : '#f59e0b')}>
                     <Hourglass size={10} /> {expired ? 'delegation expired' : `until ${a.caps_expire_at.slice(0, 10)}`}
@@ -199,10 +199,10 @@ export function GuiderHub() {
               <Link key={q.id} href={`/community/${q.course.toLowerCase()}`} style={{ textDecoration: 'none' }}>
                 <div style={{ ...rowBox, padding: '11px 15px', cursor: 'pointer' }}>
                   <MessageCircle size={14} style={{ color: '#06b6d4', flexShrink: 0 }} />
-                  <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent)' }}>{q.course}</span>
+                  <span style={{ fontSize: 12, fontFamily: 'var(--font-mono)', fontWeight: 800, color: 'var(--accent-text)' }}>{q.course}</span>
                   <span style={{ fontSize: 13, fontWeight: 700, color: 'var(--t)' }}>{q.author}:</span>
                   <span style={{ flex: 1, fontSize: 13, color: 'var(--t2)', overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{q.content}</span>
-                  <span style={{ fontSize: 11, color: 'var(--t3)', flexShrink: 0 }}>{timeAgo(q.created_at)}</span>
+                  <span style={{ fontSize: 11.5, color: 'var(--t3)', flexShrink: 0 }}>{timeAgo(q.created_at)}</span>
                 </div>
               </Link>
             ))}
@@ -235,5 +235,5 @@ const emptyBox: React.CSSProperties = {
 }
 const pill = (color: string): React.CSSProperties => ({
   display: 'inline-flex', alignItems: 'center', gap: 5, padding: '5px 10px',
-  borderRadius: 8, border: `1px solid ${color}`, color, fontSize: 11, fontWeight: 700,
+  borderRadius: 8, border: `1px solid color-mix(in srgb, ${color} 45%, transparent)`, color, fontSize: 11.5, fontWeight: 700,
 })

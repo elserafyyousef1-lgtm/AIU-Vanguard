@@ -6,6 +6,7 @@ import { useEffect, useState, useCallback } from 'react'
 import { createClient } from '@/lib/supabase/client'
 import toast from 'react-hot-toast'
 import { Users, BookOpen, Trash2, ArrowRightLeft, Tag, CheckCircle2, Pencil, Search } from 'lucide-react'
+import { deleteBtn } from './DoctorHub'
 
 interface Course { code: string; title: string; semester_id: number }
 interface Row {
@@ -113,9 +114,9 @@ export function StudentCenter() {
     <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: 22, marginTop: 26 }}>
       <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', flexWrap: 'wrap', gap: 10, marginBottom: 6 }}>
         <h2 style={{ display: 'flex', alignItems: 'center', gap: 8, fontSize: 16, fontWeight: 800, color: 'var(--t)' }}>
-          <Users size={16} style={{ color: 'var(--accent)' }} /> Student Management Center
+          <Users size={16} style={{ color: 'var(--accent-text)' }} /> Student Management Center
         </h2>
-        <button onClick={() => { setAllMode(!allMode); setOpenCourse(null) }} style={tabBtn(allMode)}>
+        <button onClick={() => { setAllMode(!allMode); setOpenCourse(null) }} className="btn-subtle btn-sm">
           {allMode ? 'Back to courses' : 'All students'}
         </button>
       </div>
@@ -126,9 +127,9 @@ export function StudentCenter() {
       {allMode ? (
         <>
           <div style={{ position: 'relative', marginBottom: 12 }}>
-            <Search size={14} style={{ position: 'absolute', left: 12, top: 11, color: 'var(--t3)' }} />
-            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search students..."
-              style={{ width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 34px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13, fontFamily: 'var(--font)', outline: 'none' }} />
+            <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)', pointerEvents: 'none' }} />
+            <input value={q} onChange={e => setQ(e.target.value)} placeholder="Search students..." aria-label="Search students"
+              style={{ display: 'block', width: '100%', boxSizing: 'border-box', padding: '9px 12px 9px 34px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13, fontFamily: 'var(--font)', outline: 'none' }} />
           </div>
           <div style={{ display: 'flex', flexDirection: 'column', gap: 7, maxHeight: 320, overflowY: 'auto' }}>
             {students.filter(s => (s.full_name || '').toLowerCase().includes(q.toLowerCase())).map(s => (
@@ -143,7 +144,7 @@ export function StudentCenter() {
         <>
           <div style={{ display: 'flex', gap: 6, flexWrap: 'wrap', marginBottom: 14 }}>
             {[1,2,3,4,5,6,7,8].map(n => (
-              <button key={n} onClick={() => { setSem(n); setOpenCourse(null) }} style={tabBtn(sem === n)}>S{n}</button>
+              <button key={n} onClick={() => { setSem(n); setOpenCourse(null) }} className="chip" aria-pressed={sem === n}>S{n}</button>
             ))}
           </div>
 
@@ -153,10 +154,10 @@ export function StudentCenter() {
             <div style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
               {semCourses.map(c => (
                 <div key={c.code}>
-                  <button onClick={() => setOpenCourse(openCourse === c.code ? null : c.code)}
+                  <button data-flat aria-expanded={openCourse === c.code} onClick={() => setOpenCourse(openCourse === c.code ? null : c.code)}
                     style={{ ...rowStyle, width: '100%', cursor: 'pointer', textAlign: 'left', background: openCourse === c.code ? 'rgba(224,38,75,0.08)' : 'var(--s3)' }}>
-                    <BookOpen size={14} style={{ color: 'var(--accent)', flexShrink: 0 }} />
-                    <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent)', fontFamily: 'var(--font-mono)' }}>{c.code}</span>
+                    <BookOpen size={14} style={{ color: 'var(--accent-text)', flexShrink: 0 }} />
+                    <span style={{ fontSize: 12.5, fontWeight: 800, color: 'var(--accent-text)', fontFamily: 'var(--font-mono)' }}>{c.code}</span>
                     <span style={{ flex: 1, fontSize: 13.5, fontWeight: 600, color: 'var(--t)' }}>{c.title}</span>
                     <span style={{ display: 'inline-flex', alignItems: 'center', gap: 4, fontSize: 12, color: 'var(--t2)' }}>
                       <Users size={12} /> {counts[c.code] || 0}
@@ -171,15 +172,17 @@ export function StudentCenter() {
                         <div key={r.id} style={{ ...rowStyle, flexWrap: 'wrap' }}>
                           <div style={{ flex: 1, minWidth: 130 }}>
                             <div style={{ fontSize: 13, fontWeight: 700, color: 'var(--t)' }}>{r.student?.full_name || '—'}</div>
-                            <div style={{ fontSize: 11, color: 'var(--t3)', fontFamily: 'var(--font-mono)' }}>
+                            <div style={{ fontSize: 11.5, color: 'var(--t3)', fontFamily: 'var(--font-mono)' }}>
                               {idMap[r.user_id] || ''} {r.section ? `· Sec ${r.section}` : ''} {r.completed ? '· ✓ Completed' : ''}
                             </div>
                           </div>
-                          <button title="Edit name" onClick={() => editName(r)} style={iconBtn('var(--t2)')}><Pencil size={13} /></button>
-                          <button title="Section" onClick={() => setSection(r)} style={iconBtn('var(--accent)')}><Tag size={13} /></button>
-                          <button title={r.completed ? 'Unmark completed' : 'Mark completed'} onClick={() => toggleCompleted(r)} style={iconBtn('#10b981')}><CheckCircle2 size={13} /></button>
-                          <button title="Move to another course" onClick={() => moveStudent(r)} style={iconBtn('#f59e0b')}><ArrowRightLeft size={13} /></button>
-                          <button title="Remove from course" onClick={() => removeStudent(r)} style={iconBtn('#ef4444')}><Trash2 size={13} /></button>
+                          <span style={{ display: 'flex', gap: 6, flexWrap: 'wrap' }}>
+                            <button title="Edit name" aria-label="Edit name" onClick={() => editName(r)} className="btn-subtle btn-icon" style={{ color: 'var(--t2)' }}><Pencil size={15} /></button>
+                            <button title="Section" aria-label="Section" onClick={() => setSection(r)} className="btn-subtle btn-icon" style={{ color: 'var(--accent-text)' }}><Tag size={15} /></button>
+                            <button title={r.completed ? 'Unmark completed' : 'Mark completed'} aria-label={r.completed ? 'Unmark completed' : 'Mark completed'} onClick={() => toggleCompleted(r)} className="btn-subtle btn-icon" style={{ color: '#10b981' }}><CheckCircle2 size={15} /></button>
+                            <button title="Move to another course" aria-label="Move to another course" onClick={() => moveStudent(r)} className="btn-subtle btn-icon" style={{ color: '#f59e0b' }}><ArrowRightLeft size={15} /></button>
+                            <button title="Remove from course" aria-label="Remove from course" onClick={() => removeStudent(r)} className={deleteBtn} style={{ marginInlineStart: 6 }}><Trash2 size={15} /></button>
+                          </span>
                         </div>
                       ))}
                     </div>
@@ -199,14 +202,3 @@ const rowStyle: React.CSSProperties = {
   padding: '10px 13px', borderRadius: 11,
   background: 'var(--s3)', border: '1px solid var(--br)',
 }
-const tabBtn = (active: boolean): React.CSSProperties => ({
-  padding: '6px 13px', borderRadius: 9, fontSize: 12, fontWeight: 700, cursor: 'pointer',
-  fontFamily: 'var(--font)',
-  background: active ? 'var(--accent)' : 'var(--s3)',
-  color: active ? 'white' : 'var(--t2)',
-  border: active ? '1px solid var(--accent)' : '1px solid var(--br)',
-})
-const iconBtn = (color: string): React.CSSProperties => ({
-  width: 28, height: 28, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center',
-  background: 'transparent', border: '1px solid var(--br)', color, cursor: 'pointer', flexShrink: 0,
-})

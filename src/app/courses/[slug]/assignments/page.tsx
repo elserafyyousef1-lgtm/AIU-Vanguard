@@ -94,7 +94,7 @@ export default function CourseAssignmentsPage() {
     return (
       <div style={{ minHeight: '100dvh', background: 'var(--bg)' }}><SiteNav /><main style={{ maxWidth: 760, margin: '0 auto', padding: 40, color: 'var(--t2)' }}>
         Could not load the assignments.{' '}
-        <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+        <button onClick={() => { setLoading(true); load() }} className="btn-link">Try again</button>
       </main></div>
     )
   }
@@ -112,7 +112,7 @@ export default function CourseAssignmentsPage() {
             <h1 style={{ fontSize: 'clamp(22px,4vw,30px)', fontWeight: 800, color: 'var(--t)' }}>{course.title}</h1>
           </div>
           {canEdit && (
-            <button onClick={() => setModal({ a: null })} style={{ display: 'flex', alignItems: 'center', gap: 7, padding: '10px 18px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>
+            <button onClick={() => setModal({ a: null })} className="btn-primary btn-sm">
               <Plus size={15} /> Create Assignment
             </button>
           )}
@@ -121,7 +121,7 @@ export default function CourseAssignmentsPage() {
         {failed ? (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--t3)', border: '1px dashed var(--br)', borderRadius: 14 }}>
             Could not load the assignments.{' '}
-            <button onClick={() => { setLoading(true); load() }} style={{ background: 'none', border: 'none', padding: 0, color: 'var(--accent)', fontSize: 'inherit', fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}>Try again</button>
+            <button onClick={() => { setLoading(true); load() }} className="btn-link">Try again</button>
           </div>
         ) : items.length === 0 ? (
           <div style={{ padding: 40, textAlign: 'center', color: 'var(--t3)', border: '1px dashed var(--br)', borderRadius: 14 }}>
@@ -136,13 +136,13 @@ export default function CourseAssignmentsPage() {
               const sub = subs[a.id as string]
               const grade = grades[a.id as string]
               return (
-                <div key={a.id} style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 14, padding: '14px 16px', display: 'flex', alignItems: 'flex-start', gap: 12, opacity: a.published ? 1 : 0.72 }}>
+                <div key={a.id} style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 14, padding: '14px 16px', display: 'flex', flexWrap: canManage ? 'wrap' : 'nowrap', alignItems: 'flex-start', gap: 12, opacity: a.published ? 1 : 0.72 }}>
                   <div style={{ width: 36, height: 36, borderRadius: 10, background: course.color + '1a', display: 'flex', alignItems: 'center', justifyContent: 'center', color: course.color, flexShrink: 0 }}>
                     <FileText size={17} />
                   </div>
-                  <div style={{ flex: 1, minWidth: 0 }}>
+                  <div style={{ flex: '1 1 180px', minWidth: 0 }}>
                     <div style={{ display: 'flex', alignItems: 'center', gap: 8, flexWrap: 'wrap' }}>
-                      <span style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14.5 }}>{a.title}</span>
+                      <span style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14.5, minWidth: 0, overflowWrap: 'anywhere' }}>{a.title}</span>
                       {!a.published && canManage && <span style={pill('var(--t3)')}>Draft</span>}
                       {a.kind && a.kind !== 'assignment' && <span style={pill(course.color)}>{a.kind}</span>}
                     </div>
@@ -171,14 +171,14 @@ export default function CourseAssignmentsPage() {
 
                   {/* Actions */}
                   {canManage ? (
-                    <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center' }}>
-                      {canGrade && <button onClick={() => setGradingAsg(a)} title="Grade submissions" style={{ display: 'flex', alignItems: 'center', gap: 5, padding: '7px 12px', borderRadius: 9, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 12, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }}><ClipboardCheck size={13} /> Grade</button>}
-                      {canEdit && can('publish_results') && <button onClick={() => togglePublish(a)} title={a.published ? 'Unpublish' : 'Publish'} style={iconBtn(a.published ? '#10b981' : 'var(--t3)')}>{a.published ? <Eye size={14} /> : <EyeOff size={14} />}</button>}
-                      {canEdit && <button onClick={() => setModal({ a })} title="Edit" style={iconBtn('var(--t2)')}><Pencil size={13} /></button>}
-                      {canEdit && <button onClick={() => del(a.id as string)} title="Delete" style={iconBtn('#ef4444')}><Trash2 size={13} /></button>}
+                    <div style={{ display: 'flex', gap: 6, flexShrink: 0, alignItems: 'center', marginInlineStart: 'auto' }}>
+                      {canGrade && <button onClick={() => setGradingAsg(a)} title="Grade submissions" className="btn-subtle btn-sm"><ClipboardCheck size={14} /> Grade</button>}
+                      {canEdit && can('publish_results') && <button onClick={() => togglePublish(a)} title={a.published ? 'Unpublish' : 'Publish'} aria-label={a.published ? 'Unpublish' : 'Publish'} className="btn-subtle btn-icon" style={{ color: a.published ? '#10b981' : 'var(--t3)' }}>{a.published ? <Eye size={15} /> : <EyeOff size={15} />}</button>}
+                      {canEdit && <button onClick={() => setModal({ a })} title="Edit" aria-label="Edit assignment" className="btn-subtle btn-icon" style={{ color: 'var(--t2)' }}><Pencil size={15} /></button>}
+                      {canEdit && <button onClick={() => del(a.id as string)} title="Delete" aria-label="Delete assignment" className="btn-subtle btn-icon hover:!text-[#ff7b7b]" style={{ color: 'var(--t2)', marginInlineStart: 12 }}><Trash2 size={15} /></button>}
                     </div>
                   ) : (
-                    <button onClick={() => setSubModal(a)} style={{ display: 'flex', alignItems: 'center', gap: 6, padding: '8px 14px', borderRadius: 9, background: sub ? 'var(--s3)' : 'var(--accent)', color: sub ? 'var(--t2)' : 'white', border: sub ? '1px solid var(--br)' : 'none', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)', flexShrink: 0 }}>
+                    <button onClick={() => setSubModal(a)} className={`${sub ? 'btn-subtle' : 'btn-primary'} btn-sm`} style={{ flexShrink: 0 }}>
                       {sub ? 'View' : <><Upload size={13} /> Submit</>}
                     </button>
                   )}
@@ -209,5 +209,4 @@ export default function CourseAssignmentsPage() {
   )
 }
 
-const pill = (color: string): React.CSSProperties => ({ fontSize: 10.5, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color, border: `1px solid ${color}`, borderRadius: 6, padding: '2px 7px' })
-const iconBtn = (color: string): React.CSSProperties => ({ width: 30, height: 30, borderRadius: 8, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'transparent', border: '1px solid var(--br)', color, cursor: 'pointer' })
+const pill = (color: string): React.CSSProperties => ({ fontSize: 11, fontWeight: 700, textTransform: 'uppercase', letterSpacing: '0.04em', color, border: `1px solid ${color}`, borderRadius: 6, padding: '2px 7px' })

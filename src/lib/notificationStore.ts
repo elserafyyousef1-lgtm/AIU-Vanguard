@@ -77,6 +77,13 @@ export function markBadgeSeen() { badgeSeen = true; emit('update') }
 export function hasOlderNotifications(): boolean { return hasMore }
 export async function loadOlderNotifications() { limit += 30; await reloadNotifications() }
 
+// The chat somebody is reading right now. Its messages appear on the screen by themselves, so they need no ding.
+let openChat: string | null = null
+export const setOpenChat = (id: string | null) => { openChat = id }
+/** Is this notice about the chat on screen? The page marks it as read a moment later. */
+export const onScreen = (n: Notif) =>
+  n.type === 'message' && !!openChat && n.conversation_id === openChat && document.visibilityState === 'visible'
+
 const alertsOn = () => useUserStore.getState().settings.notifications !== false
 
 export function subscribeNotifications(fn: Listener): () => void {
@@ -120,7 +127,7 @@ export async function reloadNotifications() {
 
   // "Fresh" = arrived after everything we had. (Older rows show up too, when the list is extended or
   // when a deletion makes room; those are not news. A second chat message renews its entry: same id, new time.)
-  const fresh = next.filter(n => !n.read_at && n.type !== 'welcome' && n.created_at > newestAt)
+  const fresh = next.filter(n => !n.read_at && n.type !== 'welcome' && n.created_at > newestAt && !onScreen(n))
   if (next[0] && next[0].created_at > newestAt) newestAt = next[0].created_at
   items = next
   if (fresh.length > 0 && alertsOn()) {

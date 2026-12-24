@@ -6,7 +6,8 @@ import type { Metadata } from 'next'
 import Link from 'next/link'
 import { createClient } from '@supabase/supabase-js'
 import { FileText, Heart, MessageCircle } from 'lucide-react'
-import { Linkify, PostAvatar, PostVideo, roleBadge, youtubeId } from '@/components/community/parts'
+import { Avatar } from '@/components/ui/Avatar'
+import { PostVideo, RichLines, roleBadge, youtubeId } from '@/components/community/parts'
 
 export const dynamic = 'force-dynamic'
 
@@ -48,9 +49,9 @@ export default async function SharedPostPage({ params }: { params: { id: string 
   const inside = `/community${post?.course ? `/${post.course}` : ''}${post ? `?post=${post.id}` : ''}`
 
   return (
-    <main style={{ minHeight:'100dvh', maxWidth:620, margin:'0 auto', padding:'28px 18px 60px', display:'flex', flexDirection:'column', gap:20 }}>
+    <main style={{ position:'relative', zIndex:1, minHeight:'100dvh', maxWidth:620, margin:'0 auto', padding:'28px 18px 60px', display:'flex', flexDirection:'column', gap:20 }}>
       <Link href="/" style={{ fontFamily:'var(--font-display)', fontSize:19, fontWeight:800, color:'var(--t)', textDecoration:'none', letterSpacing:'-0.02em' }}>
-        AIU <span style={{ color:'var(--accent)' }}>Vanguard</span>
+        AIU <span style={{ color:'var(--accent-text)' }}>Vanguard</span>
       </Link>
 
       {!post ? (
@@ -66,7 +67,7 @@ export default async function SharedPostPage({ params }: { params: { id: string 
         <>
           <article style={{ background:'var(--s2)', border:'1px solid var(--br)', borderRadius:18, padding:20 }}>
             <header style={{ display:'flex', gap:12, alignItems:'center', marginBottom:14 }}>
-              <PostAvatar name={post.author} />
+              <Avatar name={post.author} />
               <div style={{ minWidth:0 }}>
                 <div style={{ display:'flex', gap:8, alignItems:'center', flexWrap:'wrap' }}>
                   <h1 style={{ fontSize:15.5, fontWeight:700, color:'var(--t)', letterSpacing:0 }}>{post.author}</h1>
@@ -79,18 +80,20 @@ export default async function SharedPostPage({ params }: { params: { id: string 
               </div>
             </header>
             {post.content && (
-              <p dir="auto" style={{ fontSize:16, color:'var(--t)', lineHeight:1.7, marginBottom:14, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}><Linkify text={post.content} /></p>
+              <div style={{ fontSize:16, color:'var(--t)', lineHeight:1.7, marginBottom:14, whiteSpace:'pre-wrap', overflowWrap:'anywhere' }}><RichLines text={post.content} /></div>
             )}
             {post.image_url && (
-              <img src={post.image_url} alt={`Shared by ${post.author}`} style={{ width:'100%', maxHeight:560, objectFit:'contain', borderRadius:14, border:'1px solid var(--br)', background:'var(--s1)', marginBottom:14 }} />
+              <a href={post.image_url} target="_blank" rel="noopener noreferrer" className="post-photo">
+                <img src={post.image_url} alt={`Shared by ${post.author}. Open the picture.`} />
+              </a>
             )}
             {post.video_url && <PostVideo url={post.video_url} />}
             {post.files.map((name, i) => (
-              <div key={i} style={{ display:'flex', alignItems:'center', gap:10, padding:'12px 14px', marginBottom:10, borderRadius:12, background:'var(--s3)', border:'1px solid var(--br)', color:'var(--t2)', fontSize:13.5 }}>
-                <FileText size={18} style={{ color:'var(--accent)', flexShrink:0 }} />
-                <span style={{ overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap', flex:1, minWidth:0 }}>{name}</span>
-                <span style={{ fontSize:12, color:'var(--t3)', flexShrink:0 }}>Sign in to open</span>
-              </div>
+              <a key={i} href={inside} className="post-file">
+                <FileText size={20} />
+                <span dir="auto">{name}</span>
+                <small>Sign in to open</small>
+              </a>
             ))}
             <footer style={{ display:'flex', gap:22, paddingTop:12, borderTop:'1px solid var(--br)', color:'var(--t3)', fontSize:14 }}>
               <span style={{ display:'flex', gap:6, alignItems:'center' }} aria-label={`${post.likes} likes`}><Heart size={16} /> {post.likes}</span>
@@ -99,7 +102,7 @@ export default async function SharedPostPage({ params }: { params: { id: string 
           </article>
 
           {/* A plain link, not <Link>: the site checks the sign-in on the way and comes back to this post. */}
-          <a href={inside} style={{ display:'block', textAlign:'center', padding:'14px 20px', borderRadius:13, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', color:'white', fontSize:15, fontWeight:700, textDecoration:'none' }}>
+          <a href={inside} className="btn-primary btn-lg">
             Like, comment and see more
           </a>
           <p style={{ textAlign:'center', fontSize:13, color:'var(--t3)', lineHeight:1.6, marginTop:-6 }}>

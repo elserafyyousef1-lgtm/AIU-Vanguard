@@ -44,7 +44,7 @@ export function InstallSteps({ mode, onClose }: { mode: InstallMode | null; onCl
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
           <img src="/icon-192.png" alt="" width={42} height={42} style={{ borderRadius: 11 }} />
           <strong style={{ flex: 1, fontSize: 16, color: 'var(--t)' }}>نزّل AIU Vanguard</strong>
-          <button onClick={onClose} aria-label="قفل" style={{ display: 'flex', padding: 7, borderRadius: 9, background: 'var(--s3)', border: 'none', color: 'var(--t2)', cursor: 'pointer' }}><X size={15} /></button>
+          <button onClick={onClose} aria-label="قفل" className="icon-btn" style={{ marginInlineEnd: -8 }}><X size={18} /></button>
         </div>
         {wasInstalled() && <p style={{ margin: '0 0 12px', fontSize: 13.5, lineHeight: 1.65, color: 'var(--t2)' }}>إنت نزّلته على الجهاز ده قبل كده. دوّر على أيقونة AIU Vanguard وسط برامجك، ولو مسحته نزّله تاني كده:</p>}
         <ol style={{ listStyle: 'none', margin: 0, padding: 0, display: 'flex', flexDirection: 'column', gap: 10 }}>

@@ -56,17 +56,14 @@ export function TeachRequests() {
             <div style={{ flex: 1, minWidth: 150 }}>
               <div style={{ fontSize: 13.5, fontWeight: 700, color: 'var(--t)' }}>{r.doctor?.full_name || 'Doctor'}</div>
               <div style={{ fontSize: 12, color: 'var(--t3)' }}>
-                wants to teach <span style={{ color: 'var(--accent)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{r.course?.code}</span> — {r.course?.title}
+                wants to teach <span style={{ color: 'var(--accent-text)', fontFamily: 'var(--font-mono)', fontWeight: 700 }}>{r.course?.code}</span> — {r.course?.title}
               </div>
             </div>
-            <button onClick={() => decide(r.id, 'approved')} disabled={busy === r.id} style={{
-              display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', borderRadius: 9,
-              background: '#10b981', color: 'white', border: 'none', fontSize: 12.5, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)',
-            }}><Check size={13} /> Approve</button>
-            <button onClick={() => decide(r.id, 'rejected')} disabled={busy === r.id} style={{
-              display: 'flex', alignItems: 'center', gap: 5, padding: '7px 14px', borderRadius: 9,
-              background: 'transparent', color: '#ef4444', border: '1px solid #ef4444', fontSize: 12.5, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)',
-            }}><X size={13} /> Reject</button>
+            {/* boxShadow: the class glows crimson on hover, which is wrong around a green button */}
+            <button onClick={() => decide(r.id, 'approved')} disabled={busy === r.id} className="btn-primary btn-sm"
+              style={{ background: '#047857', boxShadow: 'inset 0 1px 0 rgba(255,255,255,.16)' }}><Check size={14} /> Approve</button>
+            <button onClick={() => decide(r.id, 'rejected')} disabled={busy === r.id} className="btn-ghost btn-sm"
+              style={{ color: '#ff7b7b', borderColor: 'rgba(239,68,68,.45)' }}><X size={14} /> Reject</button>
           </div>
         ))}
       </div>

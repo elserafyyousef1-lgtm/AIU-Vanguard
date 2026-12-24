@@ -131,8 +131,8 @@ function LoginForm() {
       background:'var(--bg)',
     }}>
       {/* Back link */}
-      <Link href="/" style={{
-        position:'fixed', top:20, left:20,
+      <Link href="/" className="tap" style={{
+        position:'fixed', top:10, left:10, padding:10,
         display:'flex', alignItems:'center', gap:6,
         color:'var(--t3)', textDecoration:'none', fontSize:13,
       }}>← Back</Link>
@@ -175,14 +175,16 @@ function LoginForm() {
         <div style={{
           display:'flex', gap:4,
           background:'var(--s3)', border:'1px solid var(--br)',
-          borderRadius:12, padding:4, marginBottom:24,
+          borderRadius:14, padding:4, marginBottom:24,
         }}>
           {(['login', 'register'] as const).map(m => (
             <button
               key={m}
+              type="button"
               onClick={() => setMode(m)}
+              aria-pressed={mode === m}
               style={{
-                flex:1, padding:'8px', borderRadius:9, fontSize:13, fontWeight:600,
+                flex:1, minHeight:38, padding:'8px', borderRadius:10, fontSize:13, fontWeight:600,
                 background: mode === m ? 'var(--s4)' : 'transparent',
                 border: mode === m ? '1px solid var(--br2)' : '1px solid transparent',
                 color: mode === m ? 'var(--t)' : 'var(--t2)',
@@ -196,10 +198,11 @@ function LoginForm() {
         <form onSubmit={handleSubmit} style={{ display:'flex', flexDirection:'column', gap:14 }}>
           {/* Student ID */}
           <div>
-            <label style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
+            <label htmlFor="login-id" style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
               Student ID
             </label>
             <input
+              id="login-id"
               type="text"
               value={form.studentId}
               onChange={e => setForm(f => ({ ...f, studentId: e.target.value, email: e.target.value }))}
@@ -220,10 +223,11 @@ function LoginForm() {
           {/* Full name (register only) */}
           {mode === 'register' && (
             <div>
-              <label style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
+              <label htmlFor="login-name" style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
                 Full Name
               </label>
               <input
+                id="login-name"
                 type="text"
                 value={form.fullName}
                 onChange={e => setForm(f => ({ ...f, fullName: e.target.value }))}
@@ -243,11 +247,12 @@ function LoginForm() {
 
           {/* Password */}
           <div>
-            <label style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
+            <label htmlFor="login-password" style={{ fontSize:12, fontWeight:600, color:'var(--t2)', display:'block', marginBottom:6 }}>
               Password
             </label>
             <div style={{ position:'relative' }}>
               <input
+                id="login-password"
                 type={showPass ? 'text' : 'password'}
                 value={form.password}
                 onChange={e => setForm(f => ({ ...f, password: e.target.value }))}
@@ -256,7 +261,7 @@ function LoginForm() {
                 minLength={mode === 'register' ? 8 : undefined}   // older passwords may be shorter
                 autoComplete={mode === 'register' ? 'new-password' : 'current-password'}
                 style={{
-                  width:'100%', padding:'10px 40px 10px 14px', borderRadius:10,
+                  width:'100%', padding:'10px 48px 10px 14px', borderRadius:10,
                   background:'var(--s3)', border:'1px solid var(--br)',
                   color:'var(--t)', fontSize:14, fontFamily:'var(--font)',
                   outline:'none', boxSizing:'border-box',
@@ -267,30 +272,19 @@ function LoginForm() {
               <button
                 type="button"
                 onClick={() => setShowPass(!showPass)}
-                style={{
-                  position:'absolute', right:10, top:'50%', transform:'translateY(-50%)',
-                  background:'none', border:'none', color:'var(--t3)',
-                  cursor:'pointer', padding:4, display:'flex', alignItems:'center',
-                }}
-              >{showPass ? <EyeOff size={15} /> : <Eye size={15} />}</button>
+                aria-label={showPass ? 'Hide password' : 'Show password'}
+                className="icon-btn"
+                style={{ position:'absolute', right:2, top:'50%', transform:'translateY(-50%)' }}
+              >{showPass ? <EyeOff size={16} /> : <Eye size={16} />}</button>
             </div>
           </div>
 
-          {/* Submit */}
+          {/* Submit. Off only while it works, so it never fades: "Processing..." must stay easy to read. */}
           <button
             type="submit"
             disabled={loading}
-            style={{
-              width:'100%', padding:'13px', borderRadius:12, marginTop:4,
-              background: loading ? 'var(--s3)' : 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-              color: loading ? 'var(--t3)' : 'white',
-              border:'none', fontSize:15, fontWeight:700,
-              cursor: loading ? 'not-allowed' : 'pointer',
-              fontFamily:'var(--font)', letterSpacing:'-0.01em',
-              display:'flex', alignItems:'center', justifyContent:'center', gap:8,
-              boxShadow: loading ? 'none' : '0 4px 16px rgba(224,38,75,0.35)',
-              transition:'all 0.2s',
-            }}
+            className="btn-primary"
+            style={{ width:'100%', marginTop:4, opacity:1 }}
           >
             {loading ? <><Loader2 size={16} className="animate-spin" /> Processing...</> :
              mode === 'login' ? 'Sign In' : 'Create Account'}
@@ -298,9 +292,8 @@ function LoginForm() {
 
           {/* No reset e-mail exists (nobody proved the @aiu.edu.eg address), so say what really works. */}
           {mode === 'login' && (
-            <button type="button" onClick={() => setForgot(f => !f)} aria-expanded={forgot} style={{
-              background:'none', border:'none', color:'var(--t2)', fontSize:13, fontWeight:600,
-              fontFamily:'var(--font)', cursor:'pointer', padding:4, textDecoration:'underline', textUnderlineOffset:3,
+            <button type="button" onClick={() => setForgot(f => !f)} aria-expanded={forgot} className="btn-link" style={{
+              alignSelf:'center', margin:'-5px 0', color:'var(--t2)', textDecoration:'underline', textUnderlineOffset:3,
             }}>Forgot your password?</button>
           )}
           {mode === 'login' && forgot && (
@@ -328,12 +321,8 @@ function LoginForm() {
             })
             if (error) toast.error('Google sign-in is not available right now.')
           }}
-          style={{
-            width:'100%', padding:'12px', borderRadius:12,
-            background:'var(--s3)', border:'1px solid var(--br2)',
-            color:'var(--t)', fontSize:14, fontWeight:600, fontFamily:'var(--font)',
-            cursor:'pointer', display:'flex', alignItems:'center', justifyContent:'center', gap:10,
-          }}
+          className="btn-subtle"
+          style={{ width:'100%' }}
         >
           <svg width="17" height="17" viewBox="0 0 24 24" aria-hidden>
             <path fill="#4285F4" d="M22.56 12.25c0-.78-.07-1.53-.2-2.25H12v4.26h5.92a5.06 5.06 0 01-2.2 3.32v2.77h3.57c2.08-1.92 3.27-4.74 3.27-8.1z"/>
@@ -344,11 +333,12 @@ function LoginForm() {
           Continue with Google
         </button>
 
-        <p style={{ textAlign:'center', fontSize:12, color:'var(--t3)', marginTop:20 }}>
+        <p style={{ textAlign:'center', fontSize:13, color:'var(--t3)', marginTop:12 }}>
           {mode === 'login' ? "Don't have an account? " : "Already registered? "}
           <button
+            type="button"
             onClick={() => setMode(mode === 'login' ? 'register' : 'login')}
-            style={{ color:'var(--accent)', background:'none', border:'none', cursor:'pointer', fontFamily:'var(--font)', fontSize:12, fontWeight:600 }}
+            className="btn-link"
           >{mode === 'login' ? 'Register' : 'Login'}</button>
         </p>
       </div>

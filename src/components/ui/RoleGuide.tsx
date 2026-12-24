@@ -1,13 +1,13 @@
 'use client'
-// src/components/ui/RoleGuide.tsx — "S" button: what your role can & can't do
-import { useState } from 'react'
-import { X, Check, Ban } from 'lucide-react'
+// src/components/ui/RoleGuide.tsx — what your role can and can't do, behind a question mark
+import { useCallback, useState } from 'react'
+import { Check, Ban, HelpCircle } from 'lucide-react'
+import { Modal } from './Modal'
 
 type Role = 'owner' | 'admin' | 'doctor' | 'master' | 'guider' | 'student'
 
-const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
+const GUIDE: Record<Role, { can: string[]; cant: string[] }> = {
   owner: {
-    color: '#f59e0b',
     can: [
       'Full control over the entire platform',
       'Assign any role (admin, doctor, master, guider)',
@@ -18,7 +18,6 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
     cant: ['Nothing is restricted for the Owner'],
   },
   admin: {
-    color: '#6366f1',
     can: [
       'Assign roles: doctor, master, guider, student',
       'Post & moderate everywhere',
@@ -28,7 +27,6 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
     cant: ['Create or remove Admins', 'Change the Owner'],
   },
   doctor: {
-    color: '#10b981',
     can: [
       'Post in the general community',
       'Post & moderate in your assigned courses',
@@ -36,13 +34,12 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
       'Message anyone',
     ],
     cant: [
-      'Post in courses not assigned to you',
+      'Publish in other courses without an admin’s approval',
       'Manage roles above you (admin / owner)',
       'Change platform-wide settings',
     ],
   },
   master: {
-    color: '#8b5cf6',
     can: [
       'Post in the general community',
       'Post & moderate in your assigned courses',
@@ -51,33 +48,30 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
       'Message anyone',
     ],
     cant: [
-      'Post in courses not assigned to you',
+      'Publish in other courses without an admin’s approval',
       'Manage doctors, admins or the owner',
     ],
   },
   guider: {
-    color: '#06b6d4',
     can: [
       'Post in your assigned course community',
+      'Post anywhere else too (an admin approves it first)',
       'Like, comment and reply everywhere',
       'Message anyone',
     ],
     cant: [
-      'Post in the general community',
-      'Post in other courses',
       'Manage any roles or enrollments',
     ],
   },
   student: {
-    color: '#9ca3af',
     can: [
-      'Read, like, comment and reply in all communities',
+      'Post in every community (an admin approves it first)',
+      'Like, comment and reply everywhere',
       'Enroll in courses (editable for 24 hours)',
       'Message anyone: other students, TAs, doctors and admins',
       'Customize your profile (photos, bio, links, certificates)',
     ],
     cant: [
-      'Post in any community',
       'Cancel an enrollment after 24 hours (ask the course master)',
     ],
   },
@@ -85,69 +79,31 @@ const GUIDE: Record<Role, { color: string; can: string[]; cant: string[] }> = {
 
 export function RoleGuide({ role }: { role: string }) {
   const [open, setOpen] = useState(false)
+  const close = useCallback(() => setOpen(false), [])
   const g = GUIDE[(role as Role)] || GUIDE.student
   const label = role.charAt(0).toUpperCase() + role.slice(1)
 
+  const list = (title: string, items: string[], color: string, Icon: typeof Check) => (
+    <>
+      <h3 style={{ fontSize: 13.5, fontWeight: 600, letterSpacing: 0, color, margin: '18px 0 8px' }}>{title}</h3>
+      <ul style={{ display: 'flex', flexDirection: 'column', gap: 10, listStyle: 'none', padding: 0, margin: 0 }}>
+        {items.map(item => (
+          <li key={item} style={{ display: 'flex', gap: 11, alignItems: 'flex-start', fontSize: 14, color: 'var(--t)', lineHeight: 1.55 }}>
+            <Icon size={16} style={{ color, flexShrink: 0, marginTop: 3 }} /> {item}
+          </li>
+        ))}
+      </ul>
+    </>
+  )
+
   return (
     <>
-      <button
-        onClick={() => setOpen(true)}
-        title="What can I do?"
-        style={{
-          width: 30, height: 30, borderRadius: '50%', flexShrink: 0,
-          background: `color-mix(in srgb, ${g.color} 16%, transparent)`,
-          border: `1.5px solid ${g.color}`, color: g.color,
-          fontSize: 13.5, fontWeight: 800, cursor: 'pointer',
-          display: 'flex', alignItems: 'center', justifyContent: 'center',
-          fontFamily: 'var(--font)',
-        }}
-      >S</button>
-
+      <button type="button" className="icon-btn" onClick={() => setOpen(true)} title="What can I do?" aria-label="What can I do?"><HelpCircle size={18} /></button>
       {open && (
-        <div
-          onClick={() => setOpen(false)}
-          style={{
-            position: 'fixed', inset: 0, background: 'rgba(0,0,0,0.6)', zIndex: 150,
-            display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 18,
-          }}
-        >
-          <div
-            onClick={e => e.stopPropagation()}
-            style={{
-              width: '100%', maxWidth: 420, maxHeight: '78vh', overflowY: 'auto',
-              background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18,
-              padding: 22,
-            }}
-          >
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 4 }}>
-              <h3 style={{ fontSize: 17, fontWeight: 800, color: 'var(--t)' }}>
-                Your role: <span style={{ color: g.color }}>{label}</span>
-              </h3>
-              <button onClick={() => setOpen(false)} style={{ background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer', padding: 4, display: 'flex' }}><X size={17} /></button>
-            </div>
-            <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 16 }}>What you can and can't do on AIU Vanguard.</p>
-
-            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#10b981', marginBottom: 8 }}>You can</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7, marginBottom: 18 }}>
-              {g.can.map(item => (
-                <div key={item} style={{ display: 'flex', gap: 9, alignItems: 'flex-start', padding: '9px 12px', borderRadius: 10, background: 'rgba(16,185,129,0.07)', border: '1px solid rgba(16,185,129,0.25)' }}>
-                  <Check size={14} style={{ color: '#10b981', flexShrink: 0, marginTop: 1.5 }} />
-                  <span style={{ fontSize: 13, color: 'var(--t2)', lineHeight: 1.45 }}>{item}</span>
-                </div>
-              ))}
-            </div>
-
-            <div style={{ fontSize: 12, fontWeight: 800, letterSpacing: '0.06em', textTransform: 'uppercase', color: '#ef4444', marginBottom: 8 }}>You can't</div>
-            <div style={{ display: 'flex', flexDirection: 'column', gap: 7 }}>
-              {g.cant.map(item => (
-                <div key={item} style={{ display: 'flex', gap: 9, alignItems: 'flex-start', padding: '9px 12px', borderRadius: 10, background: 'rgba(239,68,68,0.06)', border: '1px solid rgba(239,68,68,0.22)' }}>
-                  <Ban size={14} style={{ color: '#ef4444', flexShrink: 0, marginTop: 1.5 }} />
-                  <span style={{ fontSize: 13, color: 'var(--t2)', lineHeight: 1.45 }}>{item}</span>
-                </div>
-              ))}
-            </div>
-          </div>
-        </div>
+        <Modal title={`Your role: ${label}`} subtitle="What you can and can’t do on AIU Vanguard." onClose={close} size="sm">
+          {list('You can', g.can, '#3dd68c', Check)}
+          {list(role === 'owner' ? 'Limits' : 'You can’t', g.cant, '#ff8a8a', Ban)}
+        </Modal>
       )}
     </>
   )

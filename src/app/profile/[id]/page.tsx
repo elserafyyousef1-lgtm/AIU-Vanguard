@@ -12,6 +12,8 @@ import { createClient } from '@/lib/supabase/client'
 import { openConversation } from '@/lib/chat'
 import { useAuth } from '@/hooks/useAuth'
 import { SiteNavView } from '@/components/layout/SiteNavView'
+import { Confirm, type Ask } from '@/components/ui/Confirm'
+import { Lightbox } from '@/components/ui/Lightbox'
 import toast from 'react-hot-toast'
 import { Loader2, MessageSquare, Pencil, Check, Linkedin, Camera, ImagePlus, X, Github, Award } from 'lucide-react'
 
@@ -60,6 +62,7 @@ export default function ProfilePage() {
   const [uploadingAvatar, setUploadingAvatar] = useState(false)
   const [uploadingGallery, setUploadingGallery] = useState(false)
   const [lightbox, setLightbox] = useState<string | null>(null)
+  const [ask, setAsk] = useState<Ask | null>(null)
   const [verified, setVerified] = useState(false)   // connected a real university account
 
   useEffect(() => {
@@ -267,8 +270,9 @@ export default function ProfilePage() {
                   background:'var(--accent)', border:'2px solid var(--s2)', color:'white',
                   display:'flex', alignItems:'center', justifyContent:'center', cursor:'pointer',
                 }}>
+                  <span aria-hidden style={{ position:'absolute', inset:-7 }} />{/* a bigger place to press, same small circle */}
                   {uploadingAvatar ? <Loader2 size={14} className="animate-spin" /> : <Camera size={14} />}
-                  <input type="file" accept="image/*" onChange={e => uploadAvatar(e.target.files?.[0] || null)} style={{ display:'none' }} />
+                  <input type="file" accept="image/*" aria-label="Change photo" onChange={e => uploadAvatar(e.target.files?.[0] || null)} className="sr-only" />
                 </label>
               )}
             </div>
@@ -300,6 +304,7 @@ export default function ProfilePage() {
                   value={bioText}
                   onChange={e => setBioText(e.target.value)}
                   rows={4}
+                  aria-label="Bio"
                   placeholder="Write a short bio..."
                   maxLength={300}
                   style={{
@@ -311,6 +316,7 @@ export default function ProfilePage() {
                 <input
                   value={linkedinText}
                   onChange={e => setLinkedinText(e.target.value)}
+                  aria-label="LinkedIn URL"
                   placeholder="LinkedIn URL (optional) — e.g. linkedin.com/in/your-name"
                   style={{
                     width:'100%', marginTop:8, background:'var(--s3)', border:'1px solid var(--br)',
@@ -321,6 +327,7 @@ export default function ProfilePage() {
                 <input
                   value={githubText}
                   onChange={e => setGithubText(e.target.value)}
+                  aria-label="GitHub URL"
                   placeholder="GitHub URL (optional) — e.g. github.com/your-username"
                   style={{
                     width:'100%', marginTop:8, background:'var(--s3)', border:'1px solid var(--br)',
@@ -332,19 +339,11 @@ export default function ProfilePage() {
                   <button
                     onClick={saveBio}
                     disabled={saving}
-                    style={{
-                      display:'flex', alignItems:'center', gap:6, padding:'8px 16px',
-                      borderRadius:10, background:'var(--accent)', color:'white',
-                      border:'none', fontSize:13, fontWeight:600, cursor:'pointer', fontFamily:'var(--font)',
-                    }}
+                    className="btn-primary btn-sm"
                   >{saving ? <Loader2 size={14} className="animate-spin" /> : <Check size={14} />} Save</button>
                   <button
                     onClick={() => { setEditing(false); setBioText(profile.bio || '') }}
-                    style={{
-                      padding:'8px 16px', borderRadius:10, background:'var(--s3)',
-                      color:'var(--t2)', border:'1px solid var(--br)', fontSize:13,
-                      cursor:'pointer', fontFamily:'var(--font)',
-                    }}
+                    className="btn-subtle btn-sm"
                   >Cancel</button>
                 </div>
               </div>
@@ -359,11 +358,11 @@ export default function ProfilePage() {
                       href={safeUrl(profile.linkedin)}
                       target="_blank"
                       rel="noopener noreferrer"
+                      className="tap btn-sm"
                       style={{
-                        display:'inline-flex', alignItems:'center', gap:7, marginTop:10,
-                        padding:'7px 14px', borderRadius:10, textDecoration:'none',
+                        display:'inline-flex', alignItems:'center', gap:9, marginTop:10, borderRadius:'var(--r-sm)', textDecoration:'none',
                         background:'rgba(10,102,194,0.12)', border:'1px solid rgba(10,102,194,0.4)',
-                        color:'#0a66c2', fontSize:13, fontWeight:600,
+                        color:'#6cb2f7', fontWeight:600, fontFamily:'var(--font-display)',
                       }}
                     >
                       <Linkedin size={14} /> LinkedIn
@@ -374,12 +373,8 @@ export default function ProfilePage() {
                       href={safeUrl(profile.github)}
                       target="_blank"
                       rel="noopener noreferrer"
-                      style={{
-                        display:'inline-flex', alignItems:'center', gap:7, marginTop:10,
-                        padding:'7px 14px', borderRadius:10, textDecoration:'none',
-                        background:'var(--s3)', border:'1px solid var(--br)',
-                        color:'var(--t)', fontSize:13, fontWeight:600,
-                      }}
+                      className="btn-subtle btn-sm"
+                      style={{ marginTop:10 }}
                     >
                       <Github size={14} /> GitHub
                     </a>
@@ -397,14 +392,10 @@ export default function ProfilePage() {
                   Photos
                 </span>
                 {isSelf && (profile.bio_images?.length || 0) < 6 && (
-                  <label style={{
-                    display:'flex', alignItems:'center', gap:6, padding:'6px 12px',
-                    borderRadius:9, background:'var(--s3)', border:'1px solid var(--br)',
-                    color:'var(--t2)', fontSize:12.5, fontWeight:600, cursor:'pointer',
-                  }}>
-                    {uploadingGallery ? <Loader2 size={13} className="animate-spin" /> : <ImagePlus size={13} />}
+                  <label className="btn-subtle btn-sm">
+                    {uploadingGallery ? <Loader2 size={14} className="animate-spin" /> : <ImagePlus size={14} />}
                     Add photos
-                    <input type="file" accept="image/*" multiple onChange={e => addGalleryPhotos(e.target.files)} style={{ display:'none' }} />
+                    <input type="file" accept="image/*" multiple onChange={e => addGalleryPhotos(e.target.files)} className="sr-only" />
                   </label>
                 )}
               </div>
@@ -412,23 +403,26 @@ export default function ProfilePage() {
                 <p style={{ fontSize:13, color:'var(--t3)' }}>Add up to 6 photos — certificates, projects, moments you're proud of.</p>
               ) : (
                 <div style={{ display:'grid', gridTemplateColumns:'repeat(3, 1fr)', gap:10 }}>
-                  {profile.bio_images.map((url: string) => (
+                  {profile.bio_images.map((url: string, i: number) => (
                     <div key={url} style={{ position:'relative', aspectRatio:'1', borderRadius:12, overflow:'hidden', border:'1px solid var(--br)', cursor:'pointer' }}>
                       <img
                         src={url} alt=""
+                        role="button" tabIndex={0} aria-label={`Open photo ${i + 1}`}
                         onClick={() => setLightbox(url)}
-                        style={{ width:'100%', height:'100%', objectFit:'cover', display:'block' }}
+                        onKeyDown={e => { if (e.key === 'Enter' || e.key === ' ') { e.preventDefault(); setLightbox(url) } }}
+                        style={{ width:'100%', height:'100%', objectFit:'cover', display:'block', borderRadius:11, outlineOffset:-3 }}
                       />
                       {isSelf && (
                         <button
-                          onClick={() => removeGalleryPhoto(url)}
-                          title="Remove"
+                          type="button"
+                          onClick={() => setAsk({ title:'Remove this photo?', text:'It will be taken off your profile.', yes:'Remove', run:() => removeGalleryPhoto(url) })}
+                          title="Remove photo" aria-label="Remove photo"
                           style={{
-                            position:'absolute', top:6, right:6, width:24, height:24, borderRadius:7,
-                            background:'rgba(0,0,0,0.55)', border:'none', color:'white', cursor:'pointer',
-                            display:'flex', alignItems:'center', justifyContent:'center',
+                            position:'absolute', top:0, right:0, width:38, height:38, padding:0,
+                            background:'none', border:'none', color:'white', cursor:'pointer',
+                            display:'flex', alignItems:'center', justifyContent:'center', outlineOffset:-3, borderRadius:12,
                           }}
-                        ><X size={13} /></button>
+                        ><span style={{ width:26, height:26, borderRadius:'50%', background:'rgba(13,13,17,.72)', display:'flex', alignItems:'center', justifyContent:'center' }}><X size={15} /></span></button>
                       )}
                     </div>
                   ))}
@@ -453,16 +447,18 @@ export default function ProfilePage() {
                       padding:'10px 14px', borderRadius:12,
                       background:'var(--s3)', border:'1px solid var(--br)',
                     }}>
-                      <Award size={16} style={{ color:'var(--accent)', flexShrink:0 }} />
-                      <a href={c.url} target="_blank" rel="noopener noreferrer" style={{
-                        flex:1, minWidth:0, color:'var(--t)', textDecoration:'none',
-                        fontSize:13.5, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap',
-                      }}>{c.name}</a>
-                      <span style={{ fontSize:11, color:'var(--t3)', flexShrink:0 }}>Verify ↗</span>
+                      <Award size={16} style={{ color:'var(--accent-text)', flexShrink:0 }} />
+                      <a href={safeUrl(c.url)} target="_blank" rel="noopener noreferrer" style={{
+                        flex:1, minWidth:0, display:'flex', alignItems:'center', gap:10, padding:'10px 0', margin:'-10px 0', color:'var(--t)', textDecoration:'none',
+                      }}>
+                        <span style={{ flex:1, minWidth:0, fontSize:13.5, fontWeight:600, overflow:'hidden', textOverflow:'ellipsis', whiteSpace:'nowrap' }}>{c.name}</span>
+                        <span style={{ fontSize:11, color:'var(--t3)', flexShrink:0 }}>Verify ↗</span>
+                      </a>
                       {isSelf && (
-                        <button onClick={() => removeCertificate(c.url)} title="Remove" style={{
-                          background:'none', border:'none', color:'var(--t3)', cursor:'pointer', padding:2, display:'flex', flexShrink:0,
-                        }}><X size={13} /></button>
+                        <button type="button" title="Remove certificate" aria-label="Remove certificate"
+                          onClick={() => setAsk({ title:'Remove this certificate?', text:`“${c.name}” will be taken off your profile.`, yes:'Remove', run:() => removeCertificate(c.url) })}
+                          style={{ background:'none', border:'none', color:'var(--t3)', cursor:'pointer', padding:12, margin:-10, display:'flex', flexShrink:0, borderRadius:10 }}
+                        ><X size={15} /></button>
                       )}
                     </div>
                   ))}
@@ -473,6 +469,7 @@ export default function ProfilePage() {
                   <input
                     value={certName}
                     onChange={e => setCertName(e.target.value)}
+                    aria-label="Certificate name"
                     placeholder="Certificate name (e.g. Machine Learning — Coursera)"
                     style={{
                       flex:'2 1 200px', background:'var(--s3)', border:'1px solid var(--br)',
@@ -483,6 +480,7 @@ export default function ProfilePage() {
                   <input
                     value={certUrl}
                     onChange={e => setCertUrl(e.target.value)}
+                    aria-label="Verify link"
                     placeholder="Verify link"
                     style={{
                       flex:'2 1 160px', background:'var(--s3)', border:'1px solid var(--br)',
@@ -493,11 +491,8 @@ export default function ProfilePage() {
                   <button
                     onClick={addCertificate}
                     disabled={savingCert}
-                    style={{
-                      padding:'9px 16px', borderRadius:10, background:'var(--accent)',
-                      color:'white', border:'none', fontSize:13, fontWeight:600,
-                      cursor:'pointer', fontFamily:'var(--font)', flexShrink:0,
-                    }}
+                    className="btn-primary btn-sm"
+                    style={{ flexShrink:0 }}
                   >{savingCert ? '...' : 'Add'}</button>
                 </div>
               )}
@@ -509,37 +504,21 @@ export default function ProfilePage() {
             {isSelf && !editing && (
               <button
                 onClick={() => setEditing(true)}
-                style={{
-                  display:'flex', alignItems:'center', gap:7, padding:'10px 18px',
-                  borderRadius:11, background:'var(--s3)', color:'var(--t)',
-                  border:'1px solid var(--br)', fontSize:13.5, fontWeight:600,
-                  cursor:'pointer', fontFamily:'var(--font)',
-                }}
+                className="btn-subtle btn-sm"
               ><Pencil size={15} /> Edit bio</button>
             )}
             {/* Anyone can message anyone */}
             {!isSelf && (
               <button
                 onClick={messageThem}
-                style={{
-                  display:'flex', alignItems:'center', gap:7, padding:'10px 18px',
-                  borderRadius:11, background:'linear-gradient(135deg, var(--accent), var(--accent-2))',
-                  color:'white', border:'none', fontSize:13.5, fontWeight:700,
-                  cursor:'pointer', fontFamily:'var(--font)',
-                }}
+                className="btn-primary"
               ><MessageSquare size={15} /> Message</button>
             )}
           </div>
         </div>
       </main>
-      {lightbox && (
-        <div
-          onClick={() => setLightbox(null)}
-          style={{ position:'fixed', inset:0, background:'rgba(0,0,0,0.85)', zIndex:200, display:'flex', alignItems:'center', justifyContent:'center', padding:24, cursor:'zoom-out' }}
-        >
-          <img src={lightbox} alt="" style={{ maxWidth:'100%', maxHeight:'100%', borderRadius:14 }} />
-        </div>
-      )}
+      {lightbox && <Lightbox src={lightbox} onClose={() => setLightbox(null)} />}
+      <Confirm ask={ask} onClose={() => setAsk(null)} />
     </div>
   )
 }

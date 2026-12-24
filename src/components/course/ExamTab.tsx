@@ -2,7 +2,7 @@
 // src/components/course/ExamTab.tsx
 import { useState, useCallback } from 'react'
 import type { Question, Course } from '@/types'
-import { CheckCircle, XCircle, RotateCcw } from 'lucide-react'
+import { CheckCircle, XCircle, RotateCcw, ChevronDown } from 'lucide-react'
 
 interface Props { questions: Question[]; course: Course }
 
@@ -69,16 +69,7 @@ export function ExamTab({ questions, course }: Props) {
                score >= 50 ? '📚 Keep studying, you\'re getting there.' :
                '💪 Don\'t give up — review the material!'}
             </div>
-            <button
-              onClick={handleReset}
-              style={{
-                display:'flex', alignItems:'center', gap:8,
-                padding:'8px 16px', borderRadius:9,
-                background:'var(--s3)', border:'1px solid var(--br2)',
-                color:'var(--t)', fontSize:13, fontWeight:500,
-                cursor:'pointer', fontFamily:'var(--font)',
-              }}
-            >
+            <button onClick={handleReset} className="btn-subtle btn-sm">
               <RotateCcw size={14} /> Retry Exam
             </button>
           </div>
@@ -97,7 +88,7 @@ export function ExamTab({ questions, course }: Props) {
           <div style={{ height:4, background:'var(--s3)', borderRadius:2, overflow:'hidden' }}>
             <div style={{
               height:'100%', borderRadius:2,
-              background:`linear-gradient(90deg, ${course.color}, var(--accent-2))`,
+              background:course.color,
               width:`${(answeredCount/questions.length)*100}%`,
               transition:'width 0.3s var(--ease-out)',
             }} />
@@ -131,7 +122,7 @@ export function ExamTab({ questions, course }: Props) {
                     {q.q}
                   </div>
                   <div style={{
-                    fontFamily:'var(--font-mono)', fontSize:10,
+                    fontFamily:'var(--font-mono)', fontSize:11,
                     color:'var(--t3)', marginTop:4, textTransform:'uppercase',
                     letterSpacing:'0.05em',
                   }}>{q.tag}</div>
@@ -150,9 +141,11 @@ export function ExamTab({ questions, course }: Props) {
                     return (
                       <button
                         key={letter}
+                        data-flat
+                        aria-pressed={isSelected}
                         onClick={() => handleAnswer(q.n, letter)}
                         style={{
-                          display:'flex', alignItems:'center', gap:10,
+                          display:'flex', alignItems:'center', gap:10, minHeight:44,
                           padding:'10px 14px', borderRadius:10, textAlign:'left',
                           background: isCorrectOpt ? 'rgba(16,185,129,0.08)' :
                                       isWrongOpt ? 'rgba(239,68,68,0.08)' :
@@ -169,7 +162,7 @@ export function ExamTab({ questions, course }: Props) {
                         }}
                       >
                         <span style={{
-                          fontFamily:'var(--font-mono)', fontSize:10, fontWeight:700,
+                          fontFamily:'var(--font-mono)', fontSize:11.5, fontWeight:700,
                           flexShrink:0, width:18,
                           color: isCorrectOpt ? 'var(--accent-green)' :
                                  isWrongOpt ? 'var(--accent-red)' : 'inherit',
@@ -195,9 +188,10 @@ export function ExamTab({ questions, course }: Props) {
                     return (
                       <button
                         key={String(val)}
+                        aria-pressed={isSelected}
                         onClick={() => handleAnswer(q.n, val)}
                         style={{
-                          padding:'8px 20px', borderRadius:9,
+                          minHeight:44, padding:'8px 22px', borderRadius:10,
                           background: isCorrectOpt ? 'rgba(16,185,129,0.1)' :
                                       isWrongOpt ? 'rgba(239,68,68,0.1)' :
                                       isSelected ? 'rgba(224,38,75,0.1)' : 'var(--s3)',
@@ -220,20 +214,20 @@ export function ExamTab({ questions, course }: Props) {
 
               {/* Feedback (after submit) */}
               {submitted && (
-                <div style={{ marginTop:12 }}>
+                // The button is taller than its words, so the space around it is smaller by the same amount
+                <div style={{ marginTop:3, marginBottom: showFeedback ? 0 : -9 }}>
                   <button
                     onClick={() => setExpandedFeedback(prev => ({ ...prev, [q.n]: !prev[q.n] }))}
-                    style={{
-                      fontSize:12, color: isCorrect ? 'var(--accent-green)' : isWrong ? 'var(--accent-red)' : 'var(--t3)',
-                      cursor:'pointer', background:'none', border:'none',
-                      display:'flex', alignItems:'center', gap:5, fontFamily:'var(--font)',
-                    }}
+                    aria-expanded={!!showFeedback}
+                    className="btn-link"
+                    style={{ padding:'8px 0', fontSize:13, fontWeight:500, color: isCorrect ? 'var(--accent-green)' : isWrong ? 'var(--accent-red)' : 'var(--t3)' }}
                   >
                     {isCorrect ? '✓ Correct' : isWrong ? '✗ Wrong' : '— Skipped'}
-                    {showFeedback ? ' ▲' : ' — View explanation ▼'}
+                    {showFeedback ? '' : ' — View explanation'}
+                    <ChevronDown size={14} style={{ flexShrink:0, transition:'transform .16s', transform: showFeedback ? 'rotate(180deg)' : 'none' }} />
                   </button>
                   {showFeedback && (
-                    <div className="tip" style={{ marginTop:8 }}>
+                    <div className="tip" style={{ marginTop:0 }}>
                       <strong>Explanation:</strong> {q.f}
                     </div>
                   )}
@@ -250,16 +244,8 @@ export function ExamTab({ questions, course }: Props) {
           <button
             onClick={handleSubmit}
             disabled={answeredCount === 0}
-            style={{
-              padding:'14px 40px', borderRadius:12,
-              background: answeredCount > 0 ? `linear-gradient(135deg, ${course.color}, var(--accent-2))` : 'var(--s3)',
-              color: answeredCount > 0 ? 'white' : 'var(--t3)',
-              border:'none', fontSize:15, fontWeight:700,
-              cursor: answeredCount > 0 ? 'pointer' : 'not-allowed',
-              fontFamily:'var(--font)', letterSpacing:'-0.01em',
-              boxShadow: answeredCount > 0 ? `0 4px 20px ${course.color}40` : 'none',
-              transition:'all 0.2s',
-            }}
+            className="btn-primary btn-lg"
+            style={{ maxWidth:'100%', whiteSpace:'normal' }}
           >
             Submit Exam ({answeredCount}/{questions.length} answered)
           </button>

@@ -55,7 +55,7 @@ export function SemestersGrid() {
       <div className="anim-3" style={{ textAlign:'center', marginBottom:48 }}>
         <div style={{
           display:'inline-block', fontFamily:'var(--font-mono)', fontSize:11,
-          color:'var(--accent)', letterSpacing:'0.1em', textTransform:'uppercase',
+          color:'var(--accent-text)', letterSpacing:'0.1em', textTransform:'uppercase',
           marginBottom:12,
         }}>All Semesters</div>
         <h2 style={{ fontSize:'clamp(24px,4vw,36px)', fontWeight:800, letterSpacing:'-0.03em', color:'var(--t)' }}>
@@ -83,7 +83,7 @@ export function SemestersGrid() {
               style={{ animationDelay: `${i * 0.05}s` }}
             >
               {isActive ? (
-                <Link href={`/semesters/${sem.id}`} style={{ textDecoration:'none' }}>
+                <Link href={`/semesters/${sem.id}`} style={{ display:'block', borderRadius:16, textDecoration:'none' }}>
                   <SemesterCard sem={sem} isActive isReq={isReq} />
                 </Link>
               ) : (
@@ -126,7 +126,7 @@ function SemesterCard({ sem, isActive, isReq }: { sem: Sem; isActive: boolean; i
       <div style={{ display:'flex', alignItems:'flex-start', justifyContent:'space-between', marginBottom:12 }}>
         <div>
           <div style={{
-            fontFamily:'var(--font-mono)', fontSize:10, color: isReq ? REQ_ACCENT : isActive ? 'var(--accent)' : 'var(--t3)',
+            fontFamily:'var(--font-mono)', fontSize:11, color: isReq ? REQ_ACCENT : isActive ? 'var(--accent-text)' : 'var(--t3)',
             letterSpacing:'0.08em', textTransform:'uppercase', marginBottom:4,
           }}>
             {isReq ? 'Online · Requirements' : `Semester ${sem.id}`}
@@ -139,7 +139,7 @@ function SemesterCard({ sem, isActive, isReq }: { sem: Sem; isActive: boolean; i
           display:'flex', alignItems:'center', justifyContent:'center',
           width:28, height:28, borderRadius:8,
           background: isReq ? 'rgba(56,189,248,0.12)' : isActive ? 'rgba(224,38,75,0.12)' : 'var(--s3)',
-          color: isReq ? REQ_ACCENT : isActive ? 'var(--accent)' : 'var(--t3)',
+          color: isReq ? REQ_ACCENT : isActive ? 'var(--accent-text)' : 'var(--t3)',
         }}>
           {isReq ? <Globe size={14} /> : isActive ? <ChevronRight size={14} /> : <Lock size={12} />}
         </div>
@@ -157,7 +157,7 @@ function SemesterCard({ sem, isActive, isReq }: { sem: Sem; isActive: boolean; i
                     padding:'3px 9px', borderRadius:6,
                     background: isReq ? 'rgba(56,189,248,0.1)' : 'rgba(224,38,75,0.1)',
                     border: isReq ? '1px solid rgba(56,189,248,0.3)' : '1px solid rgba(224,38,75,0.3)',
-                    fontSize:11, fontWeight:700, color: isReq ? REQ_ACCENT : 'var(--accent)', fontFamily:'var(--font-mono)',
+                    fontSize:11, fontWeight:700, color: isReq ? REQ_ACCENT : 'var(--accent-text)', fontFamily:'var(--font-mono)',
                   }}>
                     {code}
                   </span>

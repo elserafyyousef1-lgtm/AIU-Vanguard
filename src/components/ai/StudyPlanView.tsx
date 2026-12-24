@@ -87,7 +87,7 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
     return (
       <div style={{ flex:1, overflowY:'auto', padding:'24px 20px', display:'flex', flexDirection:'column', gap:18 }}>
         <div style={{ textAlign:'center', display:'flex', flexDirection:'column', alignItems:'center', gap:10 }}>
-          <div style={{ width:52, height:52, borderRadius:15, background:'linear-gradient(135deg, rgba(224,38,75,0.18), rgba(139,92,246,0.18))', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent)' }}>
+          <div style={{ width:52, height:52, borderRadius:15, background:'linear-gradient(135deg, rgba(224,38,75,0.18), rgba(139,92,246,0.18))', display:'flex', alignItems:'center', justifyContent:'center', color:'var(--accent-text)' }}>
             <CalendarDays size={24} />
           </div>
           <div style={{ fontWeight:800, fontSize:17, color:'var(--t)' }}>Study Plan</div>
@@ -98,35 +98,27 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
 
         <div>
           <div dir="rtl" style={{ fontSize:11.5, color:'var(--t3)', marginBottom:8, textAlign:'center' }}>كام يوم فاضل للامتحان؟</div>
-          <div style={{ display:'flex', gap:8, justifyContent:'center' }}>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:8, justifyContent:'center' }}>
             {DAYS_OPTS.map(d => (
-              <button key={d} onClick={() => setDaysLeft(d)} style={{
-                padding:'8px 18px', borderRadius:10, cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700,
-                background: daysLeft === d ? 'var(--accent)' : 'var(--s3)', color: daysLeft === d ? 'white' : 'var(--t2)',
-                border:'1px solid ' + (daysLeft === d ? 'var(--accent)' : 'var(--br)'),
-              }}>{d} {d <= 10 ? 'أيام' : 'يوم'}</button>
+              <button key={d} onClick={() => setDaysLeft(d)} className="chip" aria-pressed={daysLeft === d}>{d} {d <= 10 ? 'أيام' : 'يوم'}</button>
             ))}
           </div>
         </div>
 
         <div>
           <div dir="rtl" style={{ fontSize:11.5, color:'var(--t3)', marginBottom:8, textAlign:'center' }}>ساعات المذاكرة في اليوم</div>
-          <div style={{ display:'flex', gap:8, justifyContent:'center' }}>
+          <div style={{ display:'flex', flexWrap:'wrap', gap:8, justifyContent:'center' }}>
             {HOURS_OPTS.map(h => (
-              <button key={h} onClick={() => setHoursPerDay(h)} style={{
-                padding:'8px 18px', borderRadius:10, cursor:'pointer', fontFamily:'var(--font)', fontSize:12.5, fontWeight:700,
-                background: hoursPerDay === h ? 'var(--accent)' : 'var(--s3)', color: hoursPerDay === h ? 'white' : 'var(--t2)',
-                border:'1px solid ' + (hoursPerDay === h ? 'var(--accent)' : 'var(--br)'),
-              }}>{h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : '3 ساعات أو أكتر'}</button>
+              <button key={h} onClick={() => setHoursPerDay(h)} className="chip" aria-pressed={hoursPerDay === h}>{h === 1 ? 'ساعة' : h === 2 ? 'ساعتين' : '3 ساعات أو أكتر'}</button>
             ))}
           </div>
         </div>
 
-        <button onClick={build} style={{ marginTop:4, padding:'12px', borderRadius:12, background:'linear-gradient(135deg, var(--accent), var(--accent-2))', color:'white', border:'none', cursor:'pointer', fontFamily:'var(--font)', fontSize:14, fontWeight:700, display:'flex', alignItems:'center', justifyContent:'center', gap:8 }}>
+        <button onClick={build} className="btn-primary" style={{ marginTop:4 }}>
           <CalendarDays size={16} /> اعملي الخطة
         </button>
-        <button onClick={onExit} style={{ background:'transparent', border:'none', color:'var(--t3)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)', display:'flex', alignItems:'center', justifyContent:'center', gap:6 }}>
-          <ArrowLeft size={13} /> Back to chat
+        <button onClick={onExit} className="btn-link" style={{ justifyContent:'center', color:'var(--t2)' }}>
+          <ArrowLeft size={15} /> Back to chat
         </button>
       </div>
     )
@@ -136,7 +128,7 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
   if (phase === 'loading') {
     return (
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:12, color:'var(--t3)' }}>
-        <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent)' }} />
+        <Loader2 size={26} style={{ animation:'spin 0.9s linear infinite', color:'var(--accent-text)' }} />
         <div dir="rtl" style={{ fontSize:13 }}>بحضّرلك خطة على مقاسك…</div>
         <style>{`@keyframes spin { to { transform: rotate(360deg); } }`}</style>
       </div>
@@ -149,8 +141,8 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
       <div style={{ flex:1, display:'flex', flexDirection:'column', alignItems:'center', justifyContent:'center', gap:14, padding:20 }}>
         <div style={{ fontSize:13, color:'var(--t2)', textAlign:'center', lineHeight:1.6 }}>{error}</div>
         <div style={{ display:'flex', gap:8 }}>
-          <button onClick={build} style={{ padding:'9px 16px', borderRadius:10, background:'var(--accent)', color:'white', border:'none', cursor:'pointer', fontSize:12.5, fontWeight:700, fontFamily:'var(--font)' }}>Try again</button>
-          <button onClick={onExit} style={{ padding:'9px 16px', borderRadius:10, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:12.5, fontFamily:'var(--font)' }}>Back to chat</button>
+          <button onClick={build} className="btn-primary btn-sm">Try again</button>
+          <button onClick={onExit} className="btn-subtle btn-sm">Back to chat</button>
         </div>
       </div>
     )
@@ -163,9 +155,9 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
       <div style={{ padding:'10px 20px', borderBottom:'1px solid var(--br)', flexShrink:0 }}>
         <div style={{ display:'flex', alignItems:'center', justifyContent:'space-between', marginBottom:8 }}>
           <span style={{ display:'inline-flex', alignItems:'center', gap:6, fontSize:12.5, fontWeight:700, color:'var(--t2)' }}>
-            <CalendarDays size={13} style={{ color:'var(--accent)' }} /> {days.length}-day plan
-            {grounded && <span title="From your course materials" style={{ fontSize:10, color:'var(--t3)', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>from materials</span>}
-            {!grounded && <span title="No indexed materials for this course — general plan" style={{ fontSize:10, color:'#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>خطة عامة</span>}
+            <CalendarDays size={13} style={{ color:'var(--accent-text)' }} /> {days.length}-day plan
+            {grounded && <span title="From your course materials" style={{ fontSize:11, color:'var(--t3)', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>from materials</span>}
+            {!grounded && <span title="No indexed materials for this course — general plan" style={{ fontSize:11.5, color:'#d9a441', border:'1px solid var(--br)', borderRadius:6, padding:'1px 6px', fontWeight:600 }}>خطة عامة</span>}
           </span>
           <span style={{ fontSize:11.5, color:'var(--t3)' }}>{doneCount}/{totalTasks} · {pct}%</span>
         </div>
@@ -178,14 +170,14 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
       <div style={{ flex:1, overflowY:'auto', padding:'16px 20px', display:'flex', flexDirection:'column', gap:12 }}>
         {days.map((d, di) => (
           <div key={di} style={{ background:'var(--s3)', border:'1px solid var(--br)', borderRadius:12, padding:'12px 14px' }}>
-            <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:8 }}>
-              <span style={{ flexShrink:0, minWidth:52, height:22, padding:'0 8px', borderRadius:7, background:'var(--accent)', color:'white', fontSize:11, fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center' }}>
+            <div style={{ display:'flex', alignItems:'center', gap:8, marginBottom:4 }}>
+              <span style={{ flexShrink:0, minWidth:52, height:22, padding:'0 8px', borderRadius:7, background:'var(--accent)', color:'white', fontSize:11.5, fontWeight:800, display:'flex', alignItems:'center', justifyContent:'center' }}>
                 يوم {d.day}
               </span>
               <span dir="auto" style={{ flex:1, minWidth:0, fontSize:13, fontWeight:700, color:'var(--t)' }}>{d.focus}</span>
-              <span style={{ flexShrink:0, fontSize:11, color:'var(--t3)' }}>{dateOf(di)}</span>
+              <span style={{ flexShrink:0, fontSize:11.5, color:'var(--t3)' }}>{dateOf(di)}</span>
             </div>
-            <div style={{ display:'flex', flexDirection:'column', gap:6 }}>
+            <div style={{ display:'flex', flexDirection:'column' }}>
               {d.tasks.map((t, ti) => {
                 const tk = `${di}:${ti}`
                 const checked = !!done[tk]
@@ -193,19 +185,20 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
                   <button
                     key={ti}
                     aria-pressed={checked}
+                    data-flat
                     onClick={() => setDone(prev => ({ ...prev, [tk]: !prev[tk] }))}
                     style={{
-                      textAlign:'start', display:'flex', gap:9, alignItems:'flex-start',
-                      background:'transparent', border:'none', cursor:'pointer', fontFamily:'var(--font)', padding:0,
+                      textAlign:'start', display:'flex', gap:10, alignItems:'flex-start',
+                      background:'transparent', border:'none', cursor:'pointer', fontFamily:'var(--font)', padding:'9px 0',
                     }}
                   >
                     <span style={{
-                      flexShrink:0, width:18, height:18, borderRadius:5, marginTop:1,
+                      flexShrink:0, width:20, height:20, borderRadius:6,
                       display:'flex', alignItems:'center', justifyContent:'center',
-                      background: checked ? '#22c55e' : 'transparent',
-                      border:'1px solid ' + (checked ? '#22c55e' : 'var(--br2)'),
-                      color:'white',
-                    }}>{checked && <Check size={12} />}</span>
+                      background: checked ? 'rgba(34,197,94,0.28)' : 'transparent',
+                      border:'1px solid ' + (checked ? '#22c55e' : 'var(--t3)'),
+                      color:'var(--t)',
+                    }}>{checked && <Check size={13} />}</span>
                     <span dir="auto" style={{ flex:1, minWidth:0, fontSize:13, lineHeight:1.5, color: checked ? 'var(--t3)' : 'var(--t2)', textDecoration: checked ? 'line-through' : 'none' }}>{t}</span>
                   </button>
                 )
@@ -215,10 +208,10 @@ export function StudyPlanView({ courseSlug, courseName, onExit }: Props) {
         ))}
 
         <div style={{ display:'flex', gap:8, marginTop:2 }}>
-          <button onClick={() => setPhase('intro')} style={{ flex:1, padding:'11px', borderRadius:11, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)', display:'flex', alignItems:'center', justifyContent:'center', gap:7 }}>
+          <button onClick={() => setPhase('intro')} className="btn-subtle btn-sm" style={{ flex:1, minHeight:44, paddingInline:10 }}>
             <RotateCcw size={14} /> خطة جديدة
           </button>
-          <button onClick={onExit} style={{ flex:1, padding:'11px', borderRadius:11, background:'var(--s3)', color:'var(--t2)', border:'1px solid var(--br)', cursor:'pointer', fontSize:13, fontWeight:700, fontFamily:'var(--font)' }}>Back to chat</button>
+          <button onClick={onExit} className="btn-subtle btn-sm" style={{ flex:1, minHeight:44, paddingInline:10 }}>Back to chat</button>
         </div>
       </div>
     </div>

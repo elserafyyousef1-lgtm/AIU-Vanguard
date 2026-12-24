@@ -10,6 +10,7 @@ import { Sparkles, X, Search } from 'lucide-react'
 import { createClient } from '@/lib/supabase/client'
 import { useUIStore } from '@/lib/store'
 import { AIPanel } from './AIPanel'
+import { ROW } from './row'
 import { Z } from '@/lib/z'
 
 interface AICourse { code: string; title: string }
@@ -76,12 +77,12 @@ export function VanguardAI() {
           onClick={e => e.target === e.currentTarget && setPicker(false)}
           style={{ position: 'fixed', inset: 0, zIndex: Z.modal, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'center', justifyContent: 'center', padding: 20 }}
         >
-          <div style={{ width: 'min(380px,100%)', background: 'var(--s2)', border: '1px solid var(--accent-br)', borderRadius: 'var(--r-lg)', padding: 22, animation: 'scaleIn 0.25s var(--ease-spring)' }}>
+          <div role="dialog" aria-label="Choose a course" style={{ width: 'min(380px,100%)', background: 'var(--s2)', border: '1px solid var(--accent-br)', borderRadius: 'var(--r-lg)', padding: 22, animation: 'scaleIn 0.25s var(--ease-spring)' }}>
             <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 6 }}>
               <h3 style={{ display: 'flex', alignItems: 'center', gap: 8, fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, color: 'var(--t)' }}>
                 <Sparkles size={15} style={{ color: 'var(--accent-2)' }} /> Vanguard AI
               </h3>
-              <button onClick={() => setPicker(false)} aria-label="Close" style={{ width: 28, height: 28, borderRadius: 8, background: 'var(--s3)', border: 'none', color: 'var(--t2)', cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center' }}><X size={13} /></button>
+              <button onClick={() => setPicker(false)} aria-label="Close" className="icon-btn" style={{ margin: '-6px -8px -6px 0' }}><X size={18} /></button>
             </div>
             <p style={{ fontSize: 13, color: 'var(--t3)', marginBottom: 14 }}>Which course do you want to study?</p>
 
@@ -99,18 +100,15 @@ export function VanguardAI() {
                 <>
                   {showSearch && (
                     <div style={{ position: 'relative', marginBottom: 12 }}>
-                      <Search size={14} style={{ position: 'absolute', left: 12, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)', pointerEvents: 'none' }} />
+                      <Search size={15} style={{ position: 'absolute', left: 13, top: '50%', transform: 'translateY(-50%)', color: 'var(--t3)', pointerEvents: 'none' }} />
                       <input
                         autoFocus
                         value={query}
                         onChange={e => setQuery(e.target.value)}
                         placeholder="Search courses…"
                         aria-label="Search courses"
-                        style={{
-                          width: '100%', padding: '10px 12px 10px 34px', borderRadius: 10,
-                          background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)',
-                          fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none',
-                        }}
+                        className="input"
+                        style={{ paddingLeft: 36 }}
                       />
                     </div>
                   )}
@@ -119,19 +117,18 @@ export function VanguardAI() {
                     {filtered.length === 0 ? (
                       <p style={{ color: 'var(--t3)', fontSize: 13.5, padding: '10px 2px' }}>No courses match “{query.trim()}”.</p>
                     ) : filtered.map(c => (
-                      <button key={c.code} onClick={() => { setPicker(false); openAI(c.code) }} style={{
-                        display: 'flex', alignItems: 'center', gap: 11, width: '100%', padding: '11px 13px',
-                        borderRadius: 11, background: 'var(--s3)', border: '1px solid var(--br)',
-                        cursor: 'pointer', marginBottom: 8, textAlign: 'left', fontFamily: 'var(--font)',
+                      <button key={c.code} onClick={() => { setPicker(false); openAI(c.code) }} data-flat className={ROW} style={{
+                        display: 'flex', alignItems: 'center', gap: 11, width: '100%', minHeight: 46, padding: '11px 13px',
+                        borderRadius: 11, cursor: 'pointer', marginBottom: 8, textAlign: 'left', fontFamily: 'var(--font)',
                       }}>
-                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 800, color: 'var(--accent)', flexShrink: 0 }}>{c.code}</span>
+                        <span style={{ fontFamily: 'var(--font-mono)', fontSize: 12, fontWeight: 800, color: 'var(--accent-text)', flexShrink: 0 }}>{c.code}</span>
                         <span style={{ fontSize: 13.5, fontWeight: 600, color: 'var(--t)', minWidth: 0, overflow: 'hidden', textOverflow: 'ellipsis', whiteSpace: 'nowrap' }}>{c.title}</span>
                         <Sparkles size={13} style={{ marginLeft: 'auto', color: 'var(--accent-2)', flexShrink: 0 }} />
                       </button>
                     ))}
                   </div>
 
-                  <p style={{ fontSize: 11.5, color: 'var(--t3)', marginTop: 10, textAlign: 'center', opacity: 0.8 }}>
+                  <p style={{ fontSize: 11.5, color: 'var(--t3)', marginTop: 10, textAlign: 'center' }}>
                     Only courses with an AI Tutor are listed.
                   </p>
                 </>

@@ -97,8 +97,8 @@ export function SubmissionModal({
     <div onClick={onClose} style={{ position: 'fixed', inset: 0, zIndex: 600, background: 'rgba(0,0,0,0.6)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '40px 16px', overflowY: 'auto' }}>
       <div onClick={e => e.stopPropagation()} style={{ width: 'min(560px,100%)', background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 18, boxShadow: '0 30px 90px rgba(0,0,0,0.6)', animation: 'scaleIn 0.2s var(--ease-spring) both' }}>
         <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', padding: '18px 22px', borderBottom: '1px solid var(--br)' }}>
-          <h2 style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--t)', paddingRight: 12 }}>{assignment.title}</h2>
-          <button onClick={onClose} style={iconBtn} aria-label="Close"><X size={18} /></button>
+          <h2 style={{ fontSize: 16.5, fontWeight: 800, color: 'var(--t)', paddingRight: 12, minWidth: 0, overflowWrap: 'anywhere' }}>{assignment.title}</h2>
+          <button onClick={onClose} className="icon-btn" style={{ margin: '-4px -8px -4px 0' }} aria-label="Close"><X size={18} /></button>
         </div>
 
         <div style={{ padding: 22, display: 'flex', flexDirection: 'column', gap: 16 }}>
@@ -132,8 +132,8 @@ export function SubmissionModal({
               </div>
               {submission.file_name && (
                 <a href={signedUrl || undefined} target="_blank" rel="noopener noreferrer"
-                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, fontSize: 13, color: signedUrl ? 'var(--accent)' : 'var(--t3)', textDecoration: 'none' }}>
-                  <FileText size={15} /> {submission.file_name} {signedUrl && <Download size={13} />}
+                  style={{ display: 'inline-flex', alignItems: 'center', gap: 8, padding: '9px 0', margin: '-5px 0', fontSize: 13, color: signedUrl ? 'var(--accent-text)' : 'var(--t3)', textDecoration: 'none' }}>
+                  <FileText size={15} style={{ flexShrink: 0 }} /> <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{submission.file_name}</span> {signedUrl && <Download size={13} style={{ flexShrink: 0 }} />}
                 </a>
               )}
               {submission.text_answer && <p style={{ fontSize: 13, color: 'var(--t2)', whiteSpace: 'pre-wrap', lineHeight: 1.6 }}>{submission.text_answer}</p>}
@@ -153,13 +153,13 @@ export function SubmissionModal({
                 {submission ? 'Resubmit' : 'Your submission'}{pastDue ? ' (will be marked late)' : ''}
               </div>
               {(st === 'text' || st === 'both') && (
-                <textarea value={text} onChange={e => setText(e.target.value)} rows={4} placeholder="Write your answer…"
+                <textarea value={text} onChange={e => setText(e.target.value)} rows={4} placeholder="Write your answer…" aria-label="Your answer"
                   style={{ ...inp, resize: 'vertical', lineHeight: 1.6 }} />
               )}
               {(st === 'file' || st === 'both') && (
-                <label style={{ display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--s3)', border: '1px dashed var(--br)', cursor: 'pointer', color: 'var(--t2)', fontSize: 13.5 }}>
-                  <Upload size={16} /> {file ? file.name : 'Choose a file…'}
-                  <input type="file" style={{ display: 'none' }}
+                <label data-flat style={{ position: 'relative', display: 'flex', alignItems: 'center', gap: 10, padding: '12px 14px', borderRadius: 12, background: 'var(--s3)', border: '1px dashed var(--br2)', cursor: 'pointer', color: 'var(--t2)', fontSize: 13.5 }}>
+                  <Upload size={16} style={{ flexShrink: 0 }} /> <span style={{ minWidth: 0, overflowWrap: 'anywhere' }}>{file ? file.name : 'Choose a file…'}</span>
+                  <input type="file" className="sr-only"
                     accept={assignment.allowed_file_types?.length ? assignment.allowed_file_types.map(t => '.' + t).join(',') : undefined}
                     onChange={e => setFile(e.target.files?.[0] || null)} />
                 </label>
@@ -172,9 +172,9 @@ export function SubmissionModal({
         </div>
 
         <div style={{ display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 22px', borderTop: '1px solid var(--br)', position: 'sticky', bottom: 0, background: 'var(--s2)' }}>
-          <button onClick={onClose} style={btnGhost}>Close</button>
+          <button onClick={onClose} className="btn-subtle btn-sm">Close</button>
           {st !== 'none' && !notOpenYet && !closed && (
-            <button onClick={submit} disabled={busy} style={btnPrimary}>{busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {submission ? 'Resubmit' : 'Submit'}</button>
+            <button onClick={submit} disabled={busy} className="btn-primary btn-sm">{busy ? <Loader2 size={15} className="animate-spin" /> : <Upload size={15} />} {submission ? 'Resubmit' : 'Submit'}</button>
           )}
         </div>
       </div>
@@ -183,6 +183,3 @@ export function SubmissionModal({
 }
 
 const inp: React.CSSProperties = { width: '100%', boxSizing: 'border-box', padding: '10px 12px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t)', fontSize: 13.5, fontFamily: 'var(--font)', outline: 'none' }
-const iconBtn: React.CSSProperties = { display: 'flex', padding: 6, borderRadius: 8, background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer' }
-const btnGhost: React.CSSProperties = { padding: '9px 16px', borderRadius: 10, background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', fontSize: 13, fontWeight: 600, cursor: 'pointer', fontFamily: 'var(--font)' }
-const btnPrimary: React.CSSProperties = { display: 'inline-flex', alignItems: 'center', gap: 7, padding: '9px 18px', borderRadius: 10, background: 'var(--accent)', color: 'white', border: 'none', fontSize: 13, fontWeight: 700, cursor: 'pointer', fontFamily: 'var(--font)' }

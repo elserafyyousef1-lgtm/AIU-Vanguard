@@ -34,7 +34,7 @@ export function Modal({ open = true, title, subtitle, onClose, children, footer,
 
     // Move focus into the dialog.
     const initial = focusable()
-    ;(initial[0] || sheet)?.focus()
+    ;(sheet?.querySelector<HTMLElement>('[data-autofocus]') || initial[0] || sheet)?.focus()
 
     const onKey = (e: KeyboardEvent) => {
       if (e.key === 'Escape') { e.preventDefault(); onClose(); return }
@@ -72,9 +72,9 @@ export function Modal({ open = true, title, subtitle, onClose, children, footer,
           <div style={header}>
             <div style={{ minWidth: 0 }}>
               {title && <h2 style={{ fontSize: 18, fontWeight: 800, color: 'var(--t)', fontFamily: 'var(--font-display)', letterSpacing: '-0.02em' }}>{title}</h2>}
-              {subtitle && <p style={{ fontSize: 12.5, color: 'var(--t3)', marginTop: 4 }}>{subtitle}</p>}
+              {subtitle && <p style={{ fontSize: 13.5, color: 'var(--t2)', marginTop: 4, lineHeight: 1.55 }}>{subtitle}</p>}
             </div>
-            <button onClick={onClose} aria-label="Close" style={closeBtn}><X size={18} /></button>
+            <button type="button" onClick={onClose} aria-label="Close" className="icon-btn" style={{ margin: '-6px -8px 0 0' }}><X size={18} /></button>
           </div>
         )}
         <div style={{ padding: hasHeader ? '18px 22px 22px' : 22, overflowY: 'auto' }}>{children}</div>
@@ -84,8 +84,7 @@ export function Modal({ open = true, title, subtitle, onClose, children, footer,
   )
 }
 
-const overlay: CSSProperties = { position: 'fixed', inset: 0, zIndex: Z.modal, background: 'rgba(0,0,0,0.62)', backdropFilter: 'blur(4px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '7vh 16px 24px', overflowY: 'auto' }
+const overlay: CSSProperties = { position: 'fixed', inset: 0, zIndex: Z.modal, background: 'rgba(5,5,8,0.7)', backdropFilter: 'blur(6px)', display: 'flex', alignItems: 'flex-start', justifyContent: 'center', padding: '7vh 16px 24px', overflowY: 'auto' }
 const sheet: CSSProperties = { width: '100%', background: 'var(--s2)', border: '1px solid var(--br2)', borderRadius: 'var(--r-xl)', boxShadow: 'var(--shadow-lg)', maxHeight: '86vh', display: 'flex', flexDirection: 'column', animation: 'menuIn .18s var(--ease-premium)', outline: 'none' }
 const header: CSSProperties = { display: 'flex', alignItems: 'flex-start', justifyContent: 'space-between', gap: 12, padding: '20px 22px 16px', borderBottom: '1px solid var(--br)' }
-const closeBtn: CSSProperties = { width: 34, height: 34, borderRadius: 9, display: 'flex', alignItems: 'center', justifyContent: 'center', background: 'var(--s3)', border: '1px solid var(--br)', color: 'var(--t2)', cursor: 'pointer', flexShrink: 0 }
 const footerRow: CSSProperties = { display: 'flex', justifyContent: 'flex-end', gap: 10, padding: '16px 22px', borderTop: '1px solid var(--br)' }
