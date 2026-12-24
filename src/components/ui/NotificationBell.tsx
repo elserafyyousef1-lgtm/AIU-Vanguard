@@ -11,7 +11,7 @@ import { useRouter } from 'next/navigation'
 import { createPortal } from 'react-dom'
 import { createClient } from '@/lib/supabase/client'
 import { Z } from '@/lib/z'
-import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles, Hourglass, ShieldAlert } from 'lucide-react'
+import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles, Hourglass, ShieldAlert, ArrowLeft } from 'lucide-react'
 import { playOpeningVoice } from '@/lib/sound'
 import { UPDATE } from '@/lib/data/updates'
 import { useUserStore } from '@/lib/store'
@@ -22,6 +22,7 @@ import {
   hasOlderNotifications, loadOlderNotifications, voiceKey, freshWelcome,
 } from '@/lib/notificationStore'
 import { Skeleton } from '@/components/ui/Skeleton'
+import { NightSky } from '@/components/ui/NightSky'
 
 const AI_CREDIT_TEXT = 'رصيد الـ AI المدفوع خلص. الموقع شغال على المجاني لحد ما تشحن. دوس هنا للشحن.'
 
@@ -36,7 +37,7 @@ const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
   : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
 
 // Notices from the system itself: Arabic, no person's name in front.
-const isNotice = (n: Notif) => n.meta === 'ai_credit' || n.type === 'email_down' || n.type === 'system_update'
+const isNotice = (n: Notif) => n.meta === 'ai_credit' || n.type === 'email_down'
 // News with nobody behind it: the sentence stands alone.
 const noName = (n: Notif) => isNotice(n) || ['welcome', 'new_course', 'new_semester', 'post_approved', 'post_rejected', 'security'].includes(n.type)
   || (!n.actor_id && ['course_assigned', 'role_changed', 'promotion'].includes(n.type))
@@ -58,7 +59,6 @@ const typeText = (t: string, meta?: string | null, hasActor = true) => {
     case 'role_changed': return `${hasActor ? 'changed your role to' : 'Your role is now'} ${cap(meta) || 'Student'}`
     case 'new_course': return `New course open for enrollment: ${meta || ''}`
     case 'new_semester': return `New semester added: ${meta || ''}`
-    case 'system_update': return UPDATE.short
     case 'spider_reply': return `answered the spider: ${meta || ''}`
     case 'teach_request': return `requested to teach ${meta || 'a course'}`
     case 'teach_approved': return `approved your request to teach ${meta || ''}`.trim()
@@ -94,7 +94,6 @@ const typeIcon = (t: string) => {
     case 'new_course': return <BookOpen size={13} color="#10b981" />
     case 'new_semester': return <GraduationCap size={13} color="#10b981" />
     case 'spider_reply': return <CornerUpLeft size={13} color="var(--accent)" />
-    case 'system_update': return <Sparkles size={13} color="#f59e0b" />
     case 'teach_request': return <GraduationCap size={13} color="#f59e0b" />
     case 'teach_approved': return <GraduationCap size={13} color="#10b981" />
     case 'teach_rejected': return <GraduationCap size={13} color="#ef4444" />
@@ -140,9 +139,14 @@ export function NotificationBell() {
 
   // Tab-wide store is the single source of truth (fetch/realtime/sound live there).
   const items = getNotifications()
-  const unreadItems = items.filter(n => !n.read_at).length
+  // However often the update was sent, it is one card: on top until it is opened, then in its own place.
+  const updates = items.filter(n => n.type === 'system_update')
+  const update = updates.find(n => !n.read_at) ?? updates[0]
+  const others = items.filter(n => n.type !== 'system_update' || n === update)
+  const shown = update && !update.read_at ? [update, ...others.filter(n => n !== update)] : others
+  const unreadItems = shown.filter(n => !n.read_at).length
   const badge = isBadgeSeen() ? 0 : unreadItems
-  const university = useUniversityOpen(open && items.some(n => n.type === 'system_update'))
+  const university = useUniversityOpen(open && !!update)
 
   useEffect(() => {
     const unsub = subscribeNotifications((event) => {
@@ -159,7 +163,8 @@ export function NotificationBell() {
   // The one voice heard on opening the site, once per device:
   //   • first ever sign-in → the welcome fanfare (only while the account is new, so a second phone
   //     months later does not play it);
-  //   • otherwise an unread system update → "Attention survivor, the system has been updated".
+  //   • otherwise an unread system update → "Attention survivor, the system has been updated", once for the
+  //     whole update: rewriting the notice or sending it again stays silent.
   // A new student never hears both: while the welcome is fresh, the update stays silent.
   const alerts = useUserStore(st => st.settings.notifications !== false)
   useEffect(() => {
@@ -193,10 +198,13 @@ export function NotificationBell() {
     return () => document.removeEventListener('mousedown', onClick)
   }, [])
 
+  // The rows behind one line of the list: all the update notices, or just this one.
+  const same = (n: Notif) => n.type === 'system_update' ? updates.map(u => u.id) : [n.id]
+
   const openNotif = async (n: Notif) => {
     // mark this one read
     if (!n.read_at) {
-      await supabase.from('notifications').update({ read_at: new Date().toISOString() }).eq('id', n.id)
+      await supabase.from('notifications').update({ read_at: new Date().toISOString() }).in('id', same(n)).is('read_at', null)
     }
     setOpen(false)
     const reload = () => { void reloadNotifications() }
@@ -248,10 +256,11 @@ export function NotificationBell() {
   }
 
   // Delete a single notification (with optimistic removal)
-  const deleteNotif = async (e: React.MouseEvent, id: string) => {
+  const deleteNotif = async (e: React.MouseEvent, n: Notif) => {
     e.stopPropagation() // don't trigger openNotif
-    removeNotificationLocal(id)
-    const { error } = await supabase.from('notifications').delete().eq('id', id)
+    const ids = same(n)
+    ids.forEach(removeNotificationLocal)
+    const { error } = await supabase.from('notifications').delete().in('id', ids)
     if (error) void reloadNotifications()   // not deleted: put it back on screen
   }
 
@@ -328,7 +337,21 @@ export function NotificationBell() {
               <Bell size={26} style={{ opacity: 0.4, marginBottom: 8 }} />
               <div>No notifications yet.</div>
             </div>
-          ) : items.map(n => (
+          ) : shown.map(n => n.type === 'system_update' ? (
+            <div key={n.id} dir="rtl" className="nf-sky" data-new={n.read_at ? undefined : ''} onClick={() => openNotif(n)}>
+              <NightSky w={340} h={150} stars={46} />
+              <div className="nf-in">
+                <b>{UPDATE.title}</b>
+                <span>{UPDATE.short}{university && ` ${UPDATE.university.notice}`}</span>
+                <div className="nf-foot">
+                  <button className="nf-go">{UPDATE.open} <ArrowLeft size={13} /></button>
+                  <time dir="ltr">{relTime(n.created_at)}</time>
+                  <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" className="notif-del"
+                    style={{ background: 'none', border: 'none', color: '#c3bfe6', cursor: 'pointer', padding: 4, display: 'flex', marginInlineStart: 'auto' }}><Trash2 size={13} /></button>
+                </div>
+              </div>
+            </div>
+          ) : (
             <div
               key={n.id}
               onClick={() => openNotif(n)}
@@ -350,8 +373,6 @@ export function NotificationBell() {
               </div>
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={{ fontSize: 13.5, color: 'var(--t)', lineHeight: 1.4 }}>
-                  {n.type === 'system_update' && <b dir="rtl" style={{ display: 'block' }}>{UPDATE.title}</b>}
-                  {n.type === 'system_update' && university && <b dir="rtl" style={{ display: 'block', color: 'var(--accent-2)' }}>{UPDATE.university.notice}</b>}
                   {!noName(n) && (
                     <><span style={{ fontWeight: 700 }}>{n.actor?.full_name || 'Someone'}</span>{' '}</>
                   )}
@@ -366,7 +387,7 @@ export function NotificationBell() {
                 <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0, marginTop: 6 }} />
               )}
               <button
-                onClick={(e) => deleteNotif(e, n.id)}
+                onClick={(e) => deleteNotif(e, n)}
                 title="Delete notification"
                 className="notif-del"
                 style={{

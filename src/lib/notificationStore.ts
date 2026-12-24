@@ -14,7 +14,8 @@
 // call the exported reload.
 // ───────────────────────────────────────────────────────────
 import { createClient, liveTopic } from '@/lib/supabase/client'
-import { playSound, playOpeningVoice } from '@/lib/sound'
+import { heard, playSound, playOpeningVoice, sinceVoice } from '@/lib/sound'
+import { UPDATE } from '@/lib/data/updates'
 import { useUserStore } from '@/lib/store'
 
 export interface Notif {
@@ -32,11 +33,19 @@ export interface Notif {
 }
 
 // Important events get the "Attention survivor…" voice; everything else gets the soft ding.
-const IMPORTANT_TYPES = ['system_update', 'promotion', 'material', 'assignment', 'grade_released']
+// (An update has its own rule: once, see voiceKey.)
+const IMPORTANT_TYPES = ['promotion', 'material', 'assignment', 'grade_released']
 const VOICE_GAP_MS = 120_000   // several important things at once = one voice, not a chorus
-let lastVoice = 0
-/** localStorage key that says "this device already heard the voice for this notification". */
-export const voiceKey = (n: { id: string; type: string }) => `aiu-${n.type === 'welcome' ? 'welcome' : 'update'}-${n.id}`
+/** localStorage key that says "this device already heard this". The update has one name, not one per notice. */
+export const voiceKey = (n: { id: string; type: string }) => n.type === 'welcome' ? `aiu-welcome-${n.id}` : `aiu-update-${UPDATE.voice}`
+// Until 24 Dec 2026 the key was the notice's own id, so a notice that was sent again was also announced again.
+if (typeof window !== 'undefined') {
+  try {
+    const old = Object.keys(localStorage).filter(k => /^aiu-update-[\da-f]{8}-/.test(k))
+    if (old.length) localStorage.setItem('aiu-update-2026-12', '1')
+    old.forEach(k => localStorage.removeItem(k))
+  } catch { /* private mode */ }
+}
 
 /** The welcome of somebody who registered within the last hour: they hear the welcome, never the update voice. */
 export const freshWelcome = (list: Notif[]) =>
@@ -115,9 +124,10 @@ export async function reloadNotifications() {
   if (next[0] && next[0].created_at > newestAt) newestAt = next[0].created_at
   items = next
   if (fresh.length > 0 && alertsOn()) {
-    const update = freshWelcome(next) ? undefined : fresh.find(n => n.type === 'system_update')
-    const voice = fresh.some(n => IMPORTANT_TYPES.includes(n.type) && (n.type !== 'system_update' || update)) && Date.now() - lastVoice > VOICE_GAP_MS
-    if (voice || update) lastVoice = Date.now()
+    // Somebody who just registered hears the welcome and soft dings, never the other voice.
+    const newcomer = !!freshWelcome(next)
+    const update = newcomer ? undefined : fresh.find(n => n.type === 'system_update' && !heard(voiceKey(n)))
+    const voice = !newcomer && fresh.some(n => IMPORTANT_TYPES.includes(n.type)) && sinceVoice() > VOICE_GAP_MS
     if (update) playOpeningVoice('notify', voiceKey(update))   // waits for a tap if sound is not allowed yet
     else playSound(voice ? 'notify' : 'ding')
     badgeSeen = false

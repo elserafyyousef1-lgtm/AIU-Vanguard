@@ -287,7 +287,7 @@ export default function ProfilePage() {
                 color:meta.color, border:`1px solid ${meta.color}40`,
               }}>{meta.label}</span>
               {verified && (
-                <span title="Signed in with a real university account" style={{ display:'inline-flex', alignItems:'center', gap:4, marginLeft:6, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700, color:'#10b981', background:'rgba(16,185,129,0.1)', border:'1px solid rgba(16,185,129,0.25)' }}><Check size={12} /> AIU account</span>
+                <span title="Confirmed a real AIU e-mail" style={{ display:'inline-flex', alignItems:'center', gap:4, marginLeft:6, padding:'3px 10px', borderRadius:20, fontSize:12, fontWeight:700, color:'#10b981', background:'rgba(16,185,129,0.1)', border:'1px solid rgba(16,185,129,0.25)' }}><Check size={12} /> AIU account</span>
               )}
             </div>
           </div>
