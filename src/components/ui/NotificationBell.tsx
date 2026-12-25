@@ -40,6 +40,13 @@ const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
   ? 'جزء من إيميلات الموقع ماوصلش: Brevo ماردش علينا. الإشعارات جوه الموقع شغالة عادي.'
   : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
 
+// Never by itself, only for a big update: a new id and dates here switch it on again.
+// This time: the first posts for the students came out on 25 December, and nobody was used to looking
+// at the bell. It swings and sends a blue light left and right through the top bar until it is opened once
+// on that device, then it is the normal bell again.
+const GLOW = { id: 'posts-2026-12-25', since: Date.parse('2026-12-24T23:40:00Z'), until: Date.parse('2027-01-02T00:00:00Z') }
+const GLOW_KEY = 'aiu-bell-glow'
+
 // Notices from the system itself: Arabic, no person's name in front.
 const isNotice = (n: Notif) => n.meta === 'ai_credit' || n.type === 'email_down'
 // News with nobody behind it: the sentence stands alone.
@@ -133,6 +140,7 @@ export function NotificationBell() {
   const [open, setOpen] = useState(false)
   const [shake, setShake] = useState(false)
   const [older, setOlder] = useState(false)
+  const [mayGlow, setMayGlow] = useState(false)
   const [top, setTop] = useState(62)
   const [, force] = useState(0)
   const wrapRef = useRef<HTMLDivElement>(null)
@@ -151,6 +159,23 @@ export function NotificationBell() {
   const unreadItems = shown.filter(n => !n.read_at).length
   const badge = isBadgeSeen() ? 0 : shown.filter(n => !n.read_at && !onScreen(n)).length   // not the chat being read right now
   const university = useUniversityOpen(open && !!update)
+  const glow = mayGlow && !open && items.some(n => n.type === 'post' && !n.read_at && Date.parse(n.created_at) >= GLOW.since)
+  useEffect(() => {
+    try { setMayGlow(Date.now() < GLOW.until && localStorage.getItem(GLOW_KEY) !== GLOW.id) } catch {}   // storage closed: no light
+  }, [])
+  // The light lives in the top bar itself, behind the buttons: where it starts, and how far it goes each way.
+  const [beam, setBeam] = useState<{ bar: HTMLElement; x: number; left: number; right: number } | null>(null)
+  useEffect(() => {
+    const bar = glow ? wrapRef.current?.closest('nav') : null
+    if (!bar) { setBeam(null); return }
+    const measure = () => {
+      const b = bar.getBoundingClientRect(), r = wrapRef.current!.getBoundingClientRect(), x = r.left + r.width / 2 - b.left
+      setBeam({ bar, x, left: Math.max(x - 440, 30), right: Math.min(x + 440, b.width - 30) })
+    }
+    measure()
+    window.addEventListener('resize', measure)
+    return () => window.removeEventListener('resize', measure)
+  }, [glow])
 
   useEffect(() => {
     const unsub = subscribeNotifications((event) => {
@@ -273,6 +298,7 @@ export function NotificationBell() {
     setOpen(next)
     if (next) {
       markBadgeSeen() // clear the red badge, but keep items highlighted until clicked
+      if (glow) { setMayGlow(false); try { localStorage.setItem(GLOW_KEY, GLOW.id) } catch {} }
     }
   }
 
@@ -290,14 +316,14 @@ export function NotificationBell() {
       <button
         onClick={toggle}
         aria-label="Notifications" aria-expanded={open}
-        className={shake ? 'bell-shake' : ''}
+        className={glow ? 'bell-glow' : shake ? 'bell-shake' : ''}
         style={{
           position: 'relative', width: 38, height: 38, borderRadius: 10,
           background: 'var(--s2)', border: '1px solid var(--br)', color: 'var(--t2)',
           cursor: 'pointer', display: 'flex', alignItems: 'center', justifyContent: 'center',
         }}
       >
-        <Bell size={17} />
+        <span className="bell-icon"><Bell size={17} /></span>
         {badge > 0 && (
           <span style={{
             position: 'absolute', top: -5, right: -5, minWidth: 18, height: 18, padding: '0 5px',
@@ -307,6 +333,11 @@ export function NotificationBell() {
           }}>{badge > 9 ? '9+' : badge}</span>
         )}
       </button>
+
+      {beam && createPortal(
+        <span className="bell-light" aria-hidden style={{ '--x': `${beam.x}px`, '--l': `${beam.left}px`, '--r': `${beam.right}px` } as React.CSSProperties}><i /></span>,
+        beam.bar,
+      )}
 
       {open && portalEl && createPortal(
         <div ref={panelRef} style={{
@@ -431,6 +462,33 @@ export function NotificationBell() {
           90% { transform: rotate(-2deg); }
         }
         @media (hover: hover) { .notif-del:hover { opacity: 1 !important; color: var(--accent-red, #ef4444) !important; } }
+        .bell-icon { display: flex; }
+        .bell-glow .bell-icon { animation: bellSwing 1.3s ease-in-out infinite; transform-origin: 50% 2px; }
+        .bell-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
+        .bell-light i {
+          position: absolute; top: 0; bottom: 0; left: -170px; width: 340px;
+          background:
+            radial-gradient(50% 2px at 50% 100%, #bfe3ff, rgba(74,168,255,0.9) 45%, transparent),
+            radial-gradient(50% 95% at 50% 100%, rgba(90,180,255,0.95), rgba(40,130,255,0.6) 38%, rgba(30,110,255,0.18) 70%, transparent);
+          animation: bellLight 2.6s ease-in-out infinite;
+        }
+        @keyframes bellLight {
+          0%, 100% { transform: translateX(var(--l)); }
+          50% { transform: translateX(var(--r)); }
+        }
+        @keyframes bellSwing {
+          0%, 82%, 100% { transform: rotate(0); }
+          8% { transform: rotate(34deg); }
+          20% { transform: rotate(-32deg); }
+          32% { transform: rotate(28deg); }
+          44% { transform: rotate(-24deg); }
+          56% { transform: rotate(16deg); }
+          68% { transform: rotate(-9deg); }
+        }
+        @media (prefers-reduced-motion: reduce) {
+          .bell-glow .bell-icon, .bell-light i { animation: none; }
+          .bell-light i { transform: translateX(var(--x)); }
+        }
         .bell-shake {
           animation: bellShake 0.6s ease-in-out;
           transform-origin: 50% 4px;
