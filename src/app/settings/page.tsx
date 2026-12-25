@@ -6,10 +6,12 @@ import type { UserIdentity } from '@supabase/supabase-js'
 import { createClient } from '@/lib/supabase/client'
 import { SiteNavView } from '@/components/layout/SiteNavView'
 import toast from 'react-hot-toast'
-import { Loader2, User, Phone, Mail, AtSign, Save, Bell, Volume2, Lock, Eye, EyeOff } from 'lucide-react'
+import { Loader2, User, Phone, Mail, AtSign, Save, Bell, BellRing, Volume2, Lock, Eye, EyeOff } from 'lucide-react'
 import { useUserStore } from '@/lib/store'
 import { InstallSetting } from '@/components/ui/InstallSetting'
 import { UniversitySetting } from '@/components/ui/UniversitySetting'
+import { isStandalone } from '@/lib/install'
+import { PUSH_CLOSED, pushState, turnOffPush, turnOnPush, type PushState } from '@/lib/push'
 
 export default function SettingsPage() {
   const router = useRouter()
@@ -43,6 +45,24 @@ export default function SettingsPage() {
   const [showPw, setShowPw] = useState(false)
   const [changingPw, setChangingPw] = useState(false)
   const { settings, updateSettings, hydrateSettings } = useUserStore()
+  // Notifications of the installed app. Offered only there: everybody else gets the e-mail. (Once on, the switch is
+  // also here in an ordinary tab of the same browser: they belong to both.)
+  const [push, setPush] = useState<PushState>('none')
+  useEffect(() => {
+    if (!userId) return
+    const look = () => { const now = pushState(userId); setPush(was => isStandalone() || now === 'on' || was !== 'none' ? now : 'none') }
+    look()
+    window.addEventListener('aiu-push', look)              // turned on from the bar above the menu
+    return () => window.removeEventListener('aiu-push', look)
+  }, [userId])
+  const togglePush = async () => {
+    if (!userId) return
+    if (push === 'on') {
+      try { localStorage.setItem(PUSH_CLOSED, String(Date.now())) } catch { /* private mode */ }   // a no: the bar does not ask again
+      await turnOffPush(); return
+    }
+    try { setPush(await turnOnPush(userId)) } catch (e) { console.warn('[push]', e); toast.error('Could not turn them on. Please try again.') }
+  }
 
   useEffect(() => {
     const load = async () => {
@@ -338,11 +358,14 @@ export default function SettingsPage() {
         <section style={{ background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 16, padding: '14px 22px', marginBottom: 22 }}>
           <h2 style={{ fontSize: 15, fontWeight: 800, color: 'var(--t)', margin: '8px 0 2px' }}>Notifications</h2>
           <p style={{ fontSize: 12.5, color: 'var(--t3)', marginBottom: 6 }}>Saved instantly.</p>
+          {push !== 'none' && toggleRow('On this device', push === 'blocked'
+            ? 'Blocked. Allow notifications for AIU Vanguard in the settings of your device, then open the app again'
+            : 'They arrive like any app, also when it is closed, instead of by e-mail', <BellRing size={15} />, push === 'on', togglePush)}
           {toggleRow('In-app alerts', "Bell & sound while you're on the site", <Bell size={15} />,
             settings.notifications !== false, () => updateSettings({ notifications: !(settings.notifications !== false) }))}
           {toggleRow('Sound', 'Play a sound for new activity', <Volume2 size={15} />,
             settings.sound !== false, () => updateSettings({ sound: !(settings.sound !== false) }))}
-          {toggleRow('Email notifications', 'Emails for messages, posts, grades and new course material', <Mail size={15} />,
+          {toggleRow('Email notifications', push === 'on' ? 'Only when this app cannot be reached' : 'For messages, posts, grades and new course material, unless the app on your phone or computer shows them', <Mail size={15} />,
             settings.emailNotifications !== false, () => updateSettings({ emailNotifications: !(settings.emailNotifications !== false) }))}
         </section>
 

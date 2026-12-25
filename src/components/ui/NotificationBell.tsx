@@ -6,12 +6,12 @@
 // between pages never refetches, resubscribes, or re-plays sounds — Twitter/Canvas style.
 // This component is just the UI: badge, shake, dropdown, deep links, mark-as-read.
 // ───────────────────────────────────────────────────────────
-import { useEffect, useState, useRef } from 'react'
+import { Fragment, useEffect, useState, useRef } from 'react'
 import { useRouter } from 'next/navigation'
 import { createPortal } from 'react-dom'
 import { createClient } from '@/lib/supabase/client'
 import { Z } from '@/lib/z'
-import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles, Hourglass, ShieldAlert, ArrowLeft } from 'lucide-react'
+import { Bell, Heart, MessageCircle, CornerUpLeft, Mail, Trash2, Megaphone, Award, GraduationCap, BookOpen, UserCog, ClipboardList, Sparkles, Hourglass, ShieldAlert, ArrowLeft, CheckCheck, type LucideIcon } from 'lucide-react'
 import { playOpeningVoice } from '@/lib/sound'
 import { UPDATE } from '@/lib/data/updates'
 import { useUserStore } from '@/lib/store'
@@ -40,11 +40,10 @@ const EMAIL_DOWN_TEXT = (why?: string | null) => why === 'ip'
   ? 'جزء من إيميلات الموقع ماوصلش: Brevo ماردش علينا. الإشعارات جوه الموقع شغالة عادي.'
   : 'إيميلات الموقع واقفة ومش بتوصل للطلبة. دوس هنا وراجع حساب Brevo.'
 
-// Never by itself, only for a big update: a new id and dates here switch it on again.
-// This time: the first posts for the students came out on 25 December, and nobody was used to looking
-// at the bell. It swings and sends a blue light left and right through the top bar until it is opened once
-// on that device, then it is the normal bell again.
-const GLOW = { id: 'posts-2026-12-25', since: Date.parse('2026-12-24T23:40:00Z'), until: Date.parse('2027-01-02T00:00:00Z') }
+// Never by itself, only for a big update: a new id and date here switch it on again, for everybody. The bell swings
+// and sends a blue light left and right through the top bar until it is opened once on that device. After that a
+// message is only the sound and one swing.
+const GLOW = { id: 'app-2026-12-25', until: Date.parse('2027-01-03T00:00:00Z') }
 const GLOW_KEY = 'aiu-bell-glow'
 
 // Notices from the system itself: Arabic, no person's name in front.
@@ -88,37 +87,26 @@ const typeText = (t: string, meta?: string | null, hasActor = true) => {
   }
 }
 
-const typeIcon = (t: string) => {
-  switch (t) {
-    case 'like': return <Heart size={13} fill="var(--accent-red)" color="var(--accent-red)" />
-    case 'comment': return <MessageCircle size={13} color="var(--accent)" />
-    case 'reply': return <CornerUpLeft size={13} color="var(--accent)" />
-    case 'message': return <Mail size={13} color="#10b981" />
-    case 'email_down': return <Mail size={13} color="#ef4444" />
-    case 'post': case 'student_post': return <Megaphone size={13} color="var(--accent)" />
-    case 'post_pending': case 'university_mismatch': return <Hourglass size={13} color="#f59e0b" />
-    case 'security': return <ShieldAlert size={13} color="#f59e0b" />
-    case 'post_approved': return <Megaphone size={13} color="#10b981" />
-    case 'post_rejected': return <Megaphone size={13} color="#ef4444" />
-    case 'promotion': return <Award size={13} color="#f59e0b" />
-    case 'role_changed': return <UserCog size={13} color="var(--accent)" />
-    case 'new_course': return <BookOpen size={13} color="#10b981" />
-    case 'new_semester': return <GraduationCap size={13} color="#10b981" />
-    case 'spider_reply': return <CornerUpLeft size={13} color="var(--accent)" />
-    case 'teach_request': return <GraduationCap size={13} color="#f59e0b" />
-    case 'teach_approved': return <GraduationCap size={13} color="#10b981" />
-    case 'teach_rejected': return <GraduationCap size={13} color="#ef4444" />
-    case 'course_assigned': return <BookOpen size={13} color="var(--accent)" />
-    case 'enroll_removed': return <BookOpen size={13} color="#ef4444" />
-    case 'enroll_moved': return <BookOpen size={13} color="#f59e0b" />
-    case 'enroll_updated': return <BookOpen size={13} color="var(--accent)" />
-    case 'profile_updated': return <UserCog size={13} color="var(--accent)" />
-    case 'material': return <BookOpen size={13} color="var(--accent)" />
-    case 'grade_released': return <Award size={13} color="#10b981" />
-    case 'assignment': return <ClipboardList size={13} color="#8b5cf6" />
-    case 'welcome': return <Sparkles size={13} color="#f59e0b" />
-    default: return null
-  }
+const RED = '#dc2f4f', GREEN = '#0e9f6e', AMBER = '#c97a06', VIOLET = '#7c5cf0', BLUE = '#3b74e8'
+/** The small sign on the corner of the picture: what kind of news this is. */
+const SIGN: Record<string, [LucideIcon, string]> = {
+  like: [Heart, RED], comment: [MessageCircle, BLUE], reply: [CornerUpLeft, BLUE], spider_reply: [CornerUpLeft, BLUE],
+  message: [Mail, GREEN], email_down: [Mail, RED],
+  post: [Megaphone, VIOLET], student_post: [Megaphone, VIOLET], post_approved: [Megaphone, GREEN], post_rejected: [Megaphone, RED],
+  post_pending: [Hourglass, AMBER], university_mismatch: [Hourglass, AMBER], security: [ShieldAlert, AMBER],
+  promotion: [Award, AMBER], role_changed: [UserCog, VIOLET], profile_updated: [UserCog, VIOLET],
+  new_course: [BookOpen, GREEN], new_semester: [GraduationCap, GREEN],
+  teach_request: [GraduationCap, AMBER], teach_approved: [GraduationCap, GREEN], teach_rejected: [GraduationCap, RED],
+  course_assigned: [BookOpen, VIOLET], enroll_removed: [BookOpen, RED], enroll_moved: [BookOpen, AMBER], enroll_updated: [BookOpen, VIOLET],
+  material: [BookOpen, VIOLET], grade_released: [Award, GREEN], assignment: [ClipboardList, VIOLET], welcome: [Sparkles, AMBER],
+}
+const signOf = (n: Notif) => n.meta === 'ai_credit' ? [Sparkles, AMBER] as const : SIGN[n.type]
+
+/** The heading a notification stands under. */
+function dayOf(iso: string): string {
+  const midnight = new Date(); midnight.setHours(0, 0, 0, 0)
+  const at = Date.parse(iso)
+  return at >= midnight.getTime() ? 'Today' : at >= midnight.getTime() - 86_400_000 ? 'Yesterday' : at >= midnight.getTime() - 6 * 86_400_000 ? 'This week' : 'Earlier'
 }
 
 function relTime(iso: string): string {
@@ -159,7 +147,7 @@ export function NotificationBell() {
   const unreadItems = shown.filter(n => !n.read_at).length
   const badge = isBadgeSeen() ? 0 : shown.filter(n => !n.read_at && !onScreen(n)).length   // not the chat being read right now
   const university = useUniversityOpen(open && !!update)
-  const glow = mayGlow && !open && items.some(n => n.type === 'post' && !n.read_at && Date.parse(n.created_at) >= GLOW.since)
+  const glow = mayGlow && !open && notificationsLoaded()
   useEffect(() => {
     try { setMayGlow(Date.now() < GLOW.until && localStorage.getItem(GLOW_KEY) !== GLOW.id) } catch {}   // storage closed: no light
   }, [])
@@ -181,12 +169,19 @@ export function NotificationBell() {
     const unsub = subscribeNotifications((event) => {
       force(x => x + 1)
       if (event === 'fresh') { // a genuinely new notification arrived (sound already played)
-        setShake(true)
-        setTimeout(() => setShake(false), 600)
+        // It swings when somebody can see it: news that came while the page was hidden swings on coming back.
+        if (document.hidden) document.addEventListener('visibilitychange', ring, { once: true })
+        else ring()
       }
     })
+    let stop: ReturnType<typeof setTimeout>, start: ReturnType<typeof setTimeout>
+    function ring() {
+      clearTimeout(stop); clearTimeout(start)
+      setShake(false)                                         // a second message swings it again from the beginning
+      start = setTimeout(() => { setShake(true); stop = setTimeout(() => setShake(false), 1700) }, 30)
+    }
     void ensureNotifications() // idempotent — starts once per tab, survives navigation
-    return unsub
+    return () => { unsub(); clearTimeout(stop); clearTimeout(start); document.removeEventListener('visibilitychange', ring) }
   }, [])
 
   // The one voice heard on opening the site, once per device:
@@ -298,7 +293,7 @@ export function NotificationBell() {
     setOpen(next)
     if (next) {
       markBadgeSeen() // clear the red badge, but keep items highlighted until clicked
-      if (glow) { setMayGlow(false); try { localStorage.setItem(GLOW_KEY, GLOW.id) } catch {} }
+      if (mayGlow) { setMayGlow(false); try { localStorage.setItem(GLOW_KEY, GLOW.id) } catch {} }
     }
   }
 
@@ -340,129 +335,106 @@ export function NotificationBell() {
       )}
 
       {open && portalEl && createPortal(
-        <div ref={panelRef} style={{
-          position: 'fixed', top, right: 16, zIndex: Z.dropdown,
-          width: 'min(360px, calc(100vw - 32px))', maxHeight: `min(72vh, 460px, calc(100dvh - ${top + 12}px))`, overflowY: 'auto',
-          background: 'var(--s2)', border: '1px solid var(--br)', borderRadius: 14,
-          boxShadow: '0 12px 40px rgba(0,0,0,0.45)',
-          animation: 'notifIn 0.16s ease-out',
-        }}>
-          <div style={{ padding: '12px 16px', borderBottom: '1px solid var(--br)', position: 'sticky', top: 0, background: 'var(--s2)', display: 'flex', alignItems: 'center', justifyContent: 'space-between', gap: 10, zIndex: 1 }}>
-            <span style={{ fontWeight: 700, color: 'var(--t)', fontSize: 14 }}>Notifications</span>
-            {unreadItems > 0 && (
-              <button onClick={markAllRead} className="btn-link" style={{ margin: '-10px -6px', fontSize: 12.5 }}>
-                Mark all read
+        <div ref={panelRef} className="nf-panel" style={{ top, zIndex: Z.dropdown, maxHeight: `min(78vh, 620px, calc(100dvh - ${top + 12}px))` }}>
+          <div className="nf-head">
+            <b>Notifications</b>
+            {unreadItems > 0 && <span className="nf-count">{unreadItems} new</span>}
+            {unreadItems > 0 && <button onClick={markAllRead} className="btn-link nf-all"><CheckCheck size={15} /> Mark all read</button>}
+          </div>
+          <div className="nf-list">
+            {!notificationsLoaded() ? [0, 1, 2, 3].map(i => (
+              <div key={i} className="nf-row" data-idle="">
+                <Skeleton w={46} h={46} radius="50%" />
+                <div style={{ flex: 1 }}>
+                  <Skeleton w="80%" h={12} radius={6} style={{ marginBottom: 9 }} />
+                  <Skeleton w="35%" h={10} radius={6} />
+                </div>
+              </div>
+            )) : items.length === 0 ? (
+              <div className="nf-empty">
+                <i><Bell size={26} /></i>
+                <b>No notifications yet.</b>
+                <span>Messages, posts and grades will show up here.</span>
+              </div>
+            ) : shown.map((n, i) => {
+              const day = dayOf(n.created_at), sign = signOf(n), Sign = sign?.[0]
+              // The unread update stands above the days; the first row after it opens its own day.
+              const above = shown[i - 1]
+              const heading = n.type === 'system_update' && !n.read_at ? null
+                : !above || (above.type === 'system_update' && !above.read_at) || dayOf(above.created_at) !== day ? day : null
+              return (
+                <Fragment key={n.id}>
+                  {heading && <div className="nf-day">{heading}</div>}
+                  {n.type === 'system_update' ? (
+                    <div dir="rtl" className="nf-sky" data-new={n.read_at ? undefined : ''} onClick={() => openNotif(n)}>
+                      <NightSky w={340} h={150} stars={46} />
+                      <div className="nf-in">
+                        <b>{UPDATE.title}</b>
+                        <span>{UPDATE.short}{university && ` ${UPDATE.university.notice}`}</span>
+                        <div className="nf-foot">
+                          <button className="nf-go">{UPDATE.open} <ArrowLeft size={13} /></button>
+                          <time dir="ltr">{relTime(n.created_at)}</time>
+                          <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" aria-label="Delete notification" className="nf-del"
+                            style={{ color: '#c3bfe6', marginInlineStart: 'auto', marginInlineEnd: -8 }}><Trash2 size={15} /></button>
+                        </div>
+                      </div>
+                    </div>
+                  ) : (
+                    <div
+                      role="button" tabIndex={0} className="nf-row" data-new={n.read_at ? undefined : ''}
+                      style={{ '--i': Math.min(i, 9) } as React.CSSProperties}
+                      onClick={() => openNotif(n)}
+                      onKeyDown={e => {
+                        if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return   // the trash button answers for itself
+                        e.preventDefault(); void openNotif(n)
+                      }}
+                    >
+                      <span className="nf-pic">
+                        <span className="nf-face">
+                          {n.actor?.full_name ? n.actor.full_name[0].toUpperCase() : null}
+                          {(n.actor?.avatar_url || !n.actor?.full_name) && (
+                            <img src={n.actor?.avatar_url || '/icon-192.png'} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} />
+                          )}
+                        </span>
+                        {Sign && <span className="nf-sign" style={{ background: sign![1] }}><Sign size={11} strokeWidth={2.6} fill={n.type === 'like' ? 'currentColor' : 'none'} /></span>}
+                      </span>
+                      <span className="nf-text">
+                        <span className="nf-say">
+                          {!noName(n) && <><b>{n.actor?.full_name || 'Someone'}</b>{' '}</>}
+                          <span dir={isNotice(n) ? 'rtl' : undefined} style={{ display: isNotice(n) ? 'block' : undefined, fontWeight: n.type === 'welcome' ? 700 : undefined }}>{typeText(n.type, n.meta, !!n.actor_id)}</span>
+                        </span>
+                        <time>{relTime(n.created_at)}</time>
+                      </span>
+                      <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" aria-label="Delete notification" className="nf-del"><Trash2 size={15} /></button>
+                      {!n.read_at && <i className="nf-dot" />}
+                    </div>
+                  )}
+                </Fragment>
+              )
+            })}
+            {notificationsLoaded() && hasOlderNotifications() && (
+              <button disabled={older} onClick={async () => { setOlder(true); await loadOlderNotifications(); setOlder(false) }} data-flat className="nf-more">
+                {older ? 'Loading…' : 'Show older'}
               </button>
             )}
           </div>
-          {!notificationsLoaded() ? (
-            <div style={{ padding: 8 }}>
-              {[0, 1, 2].map(i => (
-                <div key={i} style={{ display: 'flex', gap: 11, padding: '10px 8px' }}>
-                  <Skeleton w={38} h={38} radius="50%" />
-                  <div style={{ flex: 1 }}>
-                    <Skeleton w="80%" h={12} radius={6} style={{ marginBottom: 8 }} />
-                    <Skeleton w="35%" h={10} radius={6} />
-                  </div>
-                </div>
-              ))}
-            </div>
-          ) : items.length === 0 ? (
-            <div style={{ padding: '34px 20px', textAlign: 'center', color: 'var(--t3)', fontSize: 13.5 }}>
-              <Bell size={26} style={{ opacity: 0.4, marginBottom: 8 }} />
-              <div>No notifications yet.</div>
-            </div>
-          ) : shown.map(n => n.type === 'system_update' ? (
-            <div key={n.id} dir="rtl" className="nf-sky" data-new={n.read_at ? undefined : ''} onClick={() => openNotif(n)}>
-              <NightSky w={340} h={150} stars={46} />
-              <div className="nf-in">
-                <b>{UPDATE.title}</b>
-                <span>{UPDATE.short}{university && ` ${UPDATE.university.notice}`}</span>
-                <div className="nf-foot">
-                  <button className="nf-go">{UPDATE.open} <ArrowLeft size={13} /></button>
-                  <time dir="ltr">{relTime(n.created_at)}</time>
-                  <button onClick={(e) => deleteNotif(e, n)} title="Delete notification" aria-label="Delete notification" className="notif-del"
-                    style={{ background: 'none', border: 'none', color: '#c3bfe6', cursor: 'pointer', padding: 12, marginBlock: -8, marginInlineStart: 'auto', marginInlineEnd: -8, display: 'flex', borderRadius: 10, opacity: 0.75 }}><Trash2 size={15} /></button>
-                </div>
-              </div>
-            </div>
-          ) : (
-            <div
-              key={n.id}
-              role="button" tabIndex={0}
-              onClick={() => openNotif(n)}
-              onKeyDown={e => {
-                if (e.target !== e.currentTarget || (e.key !== 'Enter' && e.key !== ' ')) return   // the trash button answers for itself
-                e.preventDefault(); void openNotif(n)
-              }}
-              style={{
-                display: 'flex', alignItems: 'flex-start', gap: 11, width: '100%',
-                padding: '12px 16px', textAlign: 'left', cursor: 'pointer', outlineOffset: -2,
-                background: n.read_at ? 'transparent' : 'var(--accent-bg, rgba(224,38,75,0.08))',
-                borderBottom: '1px solid var(--br)',
-              }}
-            >
-              <div style={{
-                width: 38, height: 38, borderRadius: '50%', flexShrink: 0, overflow: 'hidden',
-                background: 'linear-gradient(135deg, var(--accent), var(--accent-2))',
-                display: 'flex', alignItems: 'center', justifyContent: 'center', color: 'white', fontWeight: 700, fontSize: 15,
-              }}>
-                {n.actor?.avatar_url
-                  ? <img src={n.actor.avatar_url} alt="" onError={(e) => { e.currentTarget.style.display = 'none' }} style={{ width: '100%', height: '100%', objectFit: 'cover' }} />
-                  : n.actor?.full_name ? n.actor.full_name[0].toUpperCase() : <span style={{ fontSize: 11, fontWeight: 800 }}>AIU</span>}
-              </div>
-              <div style={{ flex: 1, minWidth: 0 }}>
-                <div style={{ fontSize: 13.5, color: 'var(--t)', lineHeight: 1.4 }}>
-                  {!noName(n) && (
-                    <><span style={{ fontWeight: 700 }}>{n.actor?.full_name || 'Someone'}</span>{' '}</>
-                  )}
-                  <span dir={isNotice(n) ? 'rtl' : undefined} style={{ display: isNotice(n) ? 'block' : undefined, color: n.type === 'welcome' ? 'var(--t)' : 'var(--t2)', fontWeight: n.type === 'welcome' ? 700 : 400 }}>{typeText(n.type, n.meta, !!n.actor_id)}</span>
-                </div>
-                <div style={{ display: 'flex', alignItems: 'center', gap: 6, marginTop: 3 }}>
-                  {n.meta === 'ai_credit' ? <Sparkles size={13} color="#f59e0b" /> : typeIcon(n.type)}
-                  <span style={{ fontSize: 11.5, color: 'var(--t3)' }}>{relTime(n.created_at)}</span>
-                </div>
-              </div>
-              {!n.read_at && (
-                <span style={{ width: 8, height: 8, borderRadius: '50%', background: 'var(--accent)', flexShrink: 0, marginTop: 6 }} />
-              )}
-              <button
-                onClick={(e) => deleteNotif(e, n)}
-                title="Delete notification" aria-label="Delete notification"
-                className="notif-del"
-                style={{
-                  background: 'none', border: 'none', color: 'var(--t3)', cursor: 'pointer',
-                  padding: 12, margin: '-4px -8px -8px', display: 'flex', flexShrink: 0, borderRadius: 10,
-                }}
-              ><Trash2 size={15} /></button>
-            </div>
-          ))}
-          {notificationsLoaded() && hasOlderNotifications() && (
-            <button disabled={older} onClick={async () => { setOlder(true); await loadOlderNotifications(); setOlder(false) }}
-              data-flat className="btn-link" style={{ width: '100%', justifyContent: 'center', padding: 12, opacity: 1, outlineOffset: -2 }}>
-              {older ? 'Loading…' : 'Show older'}
-            </button>
-          )}
         </div>,
         portalEl
       )}
 
       <style jsx>{`
-        @keyframes notifIn {
-          from { opacity: 0; transform: translateY(-6px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-        @keyframes bellShake {
+        @keyframes bellRing {                     /* hit once, then it dies away with the sound */
           0%, 100% { transform: rotate(0); }
-          15% { transform: rotate(12deg); }
-          30% { transform: rotate(-10deg); }
-          45% { transform: rotate(8deg); }
-          60% { transform: rotate(-6deg); }
-          75% { transform: rotate(4deg); }
-          90% { transform: rotate(-2deg); }
+          7% { transform: rotate(26deg); }
+          20% { transform: rotate(-23deg); }
+          33% { transform: rotate(18deg); }
+          46% { transform: rotate(-13deg); }
+          59% { transform: rotate(9deg); }
+          72% { transform: rotate(-5deg); }
+          86% { transform: rotate(2deg); }
         }
-        @media (hover: hover) { .notif-del:hover { opacity: 1 !important; color: var(--accent-red, #ef4444) !important; } }
         .bell-icon { display: flex; }
+        .bell-shake .bell-icon { animation: bellRing 1.6s ease-in-out; transform-origin: 50% 2px; color: var(--t); }
         .bell-glow .bell-icon { animation: bellSwing 1.3s ease-in-out infinite; transform-origin: 50% 2px; }
         .bell-light { position: absolute; inset: 0; z-index: -1; overflow: hidden; pointer-events: none; }
         .bell-light i {
@@ -486,12 +458,8 @@ export function NotificationBell() {
           68% { transform: rotate(-9deg); }
         }
         @media (prefers-reduced-motion: reduce) {
-          .bell-glow .bell-icon, .bell-light i { animation: none; }
+          .bell-glow .bell-icon, .bell-shake .bell-icon, .bell-light i { animation: none; }
           .bell-light i { transform: translateX(var(--x)); }
-        }
-        .bell-shake {
-          animation: bellShake 0.6s ease-in-out;
-          transform-origin: 50% 4px;
         }
       `}</style>
     </div>

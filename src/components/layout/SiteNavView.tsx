@@ -21,6 +21,7 @@ import { Dropdown } from '@/components/ui/Dropdown'
 import { Button } from '@/components/ui/Button'
 import { MobileDrawer } from './MobileDrawer'
 import { goOnline } from '@/lib/presence'
+import { refreshPush, turnOffPush } from '@/lib/push'
 import { getNotifications, onScreen, subscribeNotifications } from '@/lib/notificationStore'
 import {
   mainNavLinks, accountLinks,
@@ -58,7 +59,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
     if (user) setNavAuthSnapshot(user, isAdmin)
     else if (loading === false) clearNavAuthSnapshot()
   }, [user, isAdmin, loading])
-  useEffect(() => { if (user?.id) void goOnline(user.id) }, [user?.id])
+  useEffect(() => { if (user?.id) { void goOnline(user.id); void refreshPush(user.id) } }, [user?.id])
   const snap = getNavAuthSnapshot()
   const resolvedNoUser = !user && loading === false
   const effUser: NavUser | null = user ?? (resolvedNoUser ? null : snap?.user ?? null)
@@ -67,7 +68,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
   const links = mainNavLinks(authed, effAdmin, effUser?.semester)
   const account = accountLinks(effUser?.id)
   const initial = (effUser?.name || 'U').trim()[0]?.toUpperCase() || 'U'
-  const handleLogout = () => { clearNavAuthSnapshot(); onLogout?.() }
+  const handleLogout = () => { clearNavAuthSnapshot(); void turnOffPush(); onLogout?.() }
   // "Courses" highlights on ANY /semesters/* page (your semester or another one).
   const isOn = (href: string) =>
     active === href || (href.startsWith('/semesters/') && !!active?.startsWith('/semesters/'))
@@ -87,11 +88,11 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
 
   return (
     <>
-      <InstallBar />
+      <InstallBar uid={effUser?.id} />
       <nav className="sitenav" aria-label="Primary">
         {/* Brand */}
         <Link href={authed ? '/dashboard' : '/'} className="sitenav-brand">
-          <span style={{ width: 38, height: 38, borderRadius: 'var(--r-sm)', background: 'var(--void, var(--accent))', display: 'flex', alignItems: 'center', justifyContent: 'center', color: '#fff', fontWeight: 800, fontSize: 13, boxShadow: '0 0 0 1px var(--crimson-line), var(--shadow-crimson)' }}>AIU</span>
+          <img src="/icon-192.png" alt="" width={38} height={38} style={{ borderRadius: 9, boxShadow: 'var(--shadow-crimson)' }} />
           <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
             <strong style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, letterSpacing: '-0.01em', color: 'var(--t)' }}>AIU <span style={{ color: 'var(--accent-2)' }}>Vanguard</span></strong>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.18em', color: 'var(--t3)', textTransform: 'uppercase', marginTop: 2 }}>CS Department</span>

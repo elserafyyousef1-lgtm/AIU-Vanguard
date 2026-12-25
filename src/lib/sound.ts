@@ -1,8 +1,9 @@
 // src/lib/sound.ts
 // ───────────────────────────────────────────────────────────
 // Tiny reusable sound helper — three tiers:
-//   • 'ding'    — soft synthesized two-tone chime (WebAudio, no file) for REGULAR
-//                 notifications: likes, comments, replies, messages… like any site.
+//   • 'ding'    — /audio/bell.mp3, the two notes this site always had, with a soft tail and a small room, for REGULAR
+//                 notifications: likes, comments, replies, messages… The same two notes, plain, stand in
+//                 for it until the file is here.
 //   • 'notify'  — /audio/notify.mp3 (the "Attention survivor, the system has been updated"
 //                 voice) — IMPORTANT events only: system updates, new content, promotions.
 //   • 'welcome' — /audio/welcome.mp3 — once, on a user's first sign-in.
@@ -76,13 +77,29 @@ function context(): AudioContext {
 
 const running = () => audioCtx?.state === 'running'
 
-// Soft two-tone "dun-ding" chime — synthesized, so no audio file is needed.
+// The bell is kept decoded in memory and played through WebAudio: an <audio> element would be refused by an iPhone
+// outside a tap, and would start late on a slow phone.
+let bell: Promise<AudioBuffer | null> | null = null
+const loadBell = (ctx: AudioContext) => bell ??= fetch('/audio/bell.mp3')
+  .then(r => { if (!r.ok) throw new Error(String(r.status)); return r.arrayBuffer() })
+  .then(b => ctx.decodeAudioData(b))
+  .catch(() => { bell = null; return null })                  // a fresh try next time
+const wait = (ms: number) => new Promise<null>(done => setTimeout(() => done(null), ms))
+
 async function ding() {
   try {
     const ctx = context()
     // Not allowed to sound yet: drop it. Otherwise every missed ding waits and they all ring together on the next tap.
-    if (!running()) await Promise.race([ctx.resume(), new Promise(done => setTimeout(done, 500))])
+    if (!running()) await Promise.race([ctx.resume(), wait(500)])
     if (!running()) return
+    const ready = await Promise.race([loadBell(ctx), wait(400)])
+    if (ready) {
+      const src = ctx.createBufferSource()
+      src.buffer = ready
+      src.connect(ctx.destination)
+      src.start()
+      return
+    }
     const t0 = ctx.currentTime
     ;[[880, 0], [1174.66, 0.09]].forEach(([freq, dt]) => {
       const osc = ctx.createOscillator()
@@ -177,7 +194,7 @@ if (typeof window !== 'undefined') {
   const EVENTS = ['pointerup', 'touchend', 'click', 'keydown'] as const
   const onGesture = () => {
     // Not only the first time: an iPhone does not count the end of a scroll, and stops the sound after a call.
-    if (!running()) { try { context() } catch { /* no WebAudio */ } }
+    if (!running()) { try { void loadBell(context()) } catch { /* no WebAudio */ } }
     unlocked = true
     if (opening) void tryOpening()
   }

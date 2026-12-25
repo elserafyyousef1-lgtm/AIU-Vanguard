@@ -15,6 +15,7 @@
 // ───────────────────────────────────────────────────────────
 import { createClient, liveTopic } from '@/lib/supabase/client'
 import { heard, playSound, playOpeningVoice, sinceVoice } from '@/lib/sound'
+import { pushCovers, pushState, tidyTray } from '@/lib/push'
 import { UPDATE } from '@/lib/data/updates'
 import { useUserStore } from '@/lib/store'
 
@@ -73,7 +74,7 @@ export function isBadgeSeen(): boolean { return badgeSeen }
 // True once the FIRST real fetch has resolved — lets the bell show a skeleton instead of
 // flashing "No notifications yet" before data arrives.
 export function notificationsLoaded(): boolean { return loaded }
-export function markBadgeSeen() { badgeSeen = true; emit('update') }
+export function markBadgeSeen() { badgeSeen = true; tidy(); emit('update') }
 export function hasOlderNotifications(): boolean { return hasMore }
 export async function loadOlderNotifications() { limit += 30; await reloadNotifications() }
 
@@ -136,22 +137,38 @@ export async function reloadNotifications() {
     const update = newcomer ? undefined : fresh.find(n => n.type === 'system_update' && !heard(voiceKey(n)))
     const voice = !newcomer && fresh.some(n => IMPORTANT_TYPES.includes(n.type)) && sinceVoice() > VOICE_GAP_MS
     if (update) playOpeningVoice('notify', voiceKey(update))   // waits for a tap if sound is not allowed yet
-    else playSound(voice ? 'notify' : 'ding')
+    // While the page is hidden, a device with the app shows and sounds it by itself: not twice, and not again on
+    // coming back to the page.
+    else if (!pushCovers(uid) && !(pushState(uid) === 'on' && fresh.every(n => Date.parse(n.created_at) <= backAt))) playSound(voice ? 'notify' : 'ding')
     badgeSeen = false
     emit('fresh') // bell shakes on this
   } else {
     emit('update')
   }
+  tidy()
+}
+
+function tidy() {
+  if (!loaded) return                     // nothing is known yet: leave the phone's list alone
+  const unread = items.filter(n => !n.read_at && !onScreen(n))
+  void tidyTray(unread, badgeSeen ? 0 : unread.length)
 }
 
 let watching = false
+let backAt = 0                            // when the page last came back to the screen
 // A phone that slept or lost its connection misses the live events, so catch up when it is back.
 function watchReturn() {
   if (watching) return
   watching = true
   const back = () => { if (userId && document.visibilityState === 'visible') void reloadNotifications() }
-  document.addEventListener('visibilitychange', back)
+  document.addEventListener('visibilitychange', () => { if (!document.hidden) backAt = Date.now(); back() })
   window.addEventListener('online', back)
+  // Something arrived for this device while a page is on the screen: the bell here takes it (public/sw.js asks).
+  navigator.serviceWorker?.addEventListener('message', e => {
+    if (e.data?.type !== 'aiu-bell' || !userId || !loaded || document.hidden) return
+    e.ports[0]?.postMessage(true)
+    back()                                // also when the live connection is asleep
+  })
 }
 
 /**

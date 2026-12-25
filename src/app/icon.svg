@@ -1,7 +1,13 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 64 64">
-  <!-- AIU Vanguard favicon — obsidian tile, crimson ring, AIU mark -->
-  <rect width="64" height="64" rx="14" fill="#0d0d11"/>
-  <rect x="1.5" y="1.5" width="61" height="61" rx="12.5" fill="none" stroke="#e0264b" stroke-opacity="0.55" stroke-width="3"/>
-  <text x="32" y="41" text-anchor="middle" font-family="Arial, Helvetica, sans-serif" font-weight="800" font-size="22" letter-spacing="-1" fill="#f4f3f6">AIU</text>
-  <circle cx="32" cy="51" r="2.6" fill="#ff3355"/>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
+  <!-- AIU Vanguard: night tile, silver letters, the I in deep crimson -->
+  <defs>
+    <linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1e29"/><stop offset=".55" stop-color="#130e15"/><stop offset="1" stop-color="#0a080b"/></linearGradient>
+    <radialGradient id="g" cx=".5" cy="1.08" r=".78"><stop offset="0" stop-color="#8a1a34" stop-opacity=".85"/><stop offset=".45" stop-color="#5a1024" stop-opacity=".5"/><stop offset="1" stop-color="#3d0a18" stop-opacity="0"/></radialGradient>
+  </defs>
+  <rect width="512" height="512" rx="114" fill="url(#n)"/>
+  <rect width="512" height="512" rx="114" fill="url(#g)"/>
+  <g transform="translate(256 256) scale(1.24) translate(-273 -256)"><g transform="translate(-10 0)" >
+<path d="M102 336 L164 176 H204 L266 336 H227 L184 221 L141 336 Z" fill="#fff"/>
+<rect x="284" y="176" width="36" height="160" rx="4" fill="#b3223f"/>
+<path d="M344 176 H380 V277 A24.5 24.5 0 0 0 429 277 V176 H430 H465 V276 A60.5 60.5 0 0 1 344 276 Z" fill="#fff"/></g></g>
 </svg>
