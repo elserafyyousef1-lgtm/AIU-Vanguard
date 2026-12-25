@@ -827,7 +827,10 @@ label:has(> input[type="file"]:focus-visible) { outline: 2px solid var(--accent-
 .nf-row { position: relative; display: flex; align-items: center; gap: 13px; padding: 11px 12px; border-radius: 16px; cursor: pointer; outline-offset: -2px; transition: background .18s; animation: nfRow .42s var(--ease-premium) calc(var(--i, 0) * 28ms) backwards; }
 .nf-row[data-idle] { cursor: default; animation: none; }
 @keyframes nfRow { from { opacity: 0; transform: translateY(9px); } }
-.nf-row + .nf-row { margin-top: 3px; }
+/* a quiet line between one and the next, fading out at both ends */
+.nf-row + .nf-row { margin-top: 11px; }
+.nf-row + .nf-row::before { content: ''; position: absolute; left: 12px; right: 12px; top: -6px; height: 1px; pointer-events: none; background: linear-gradient(90deg, transparent, rgba(255,255,255,.17) 18%, rgba(255,255,255,.17) 82%, transparent); }
+.light .nf-row + .nf-row::before { background: linear-gradient(90deg, transparent, rgba(30,20,40,.13) 18%, rgba(30,20,40,.13) 82%, transparent); }
 .nf-row[data-new] { background: linear-gradient(100deg, rgba(224,38,75,.17), rgba(224,38,75,.05) 75%); }
 @media (hover: hover) { .nf-row:not([data-idle]):hover { background-color: var(--s3); } }
 .nf-pic { position: relative; flex-shrink: 0; align-self: flex-start; }
