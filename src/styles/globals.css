@@ -327,7 +327,15 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 .sitenav { position: sticky; top: 0; z-index: var(--z-topnav); height: 64px; display: flex; align-items: center;
   gap: 18px; padding: 0 clamp(16px, 4vw, 40px); background: var(--nav-bg);
   backdrop-filter: blur(22px) saturate(1.3); border-bottom: 1px solid var(--hair); }
-.sitenav-brand { display: flex; align-items: center; gap: 11px; text-decoration: none; flex-shrink: 0; }
+.sitenav-brand { display: flex; align-items: center; gap: 12px; text-decoration: none; flex-shrink: 0; }
+.brand-tile { display: grid; place-items: center; flex-shrink: 0; width: 40px; height: 40px; border-radius: 10px; background: linear-gradient(#1a191f, #0b0b0e) border-box; border: 1px solid rgba(255,255,255,.12); }
+.light .brand-tile { border-color: transparent; }
+/* Two lines of exactly the same width: the spacing of the small one is measured against the name above it. */
+.brand-words { display: flex; flex-direction: column; font: 600 17px/20px var(--font-display); letter-spacing: -.02em; color: var(--t); white-space: nowrap; }
+.brand-words i { font-style: normal; color: #dc4461; }
+.light .brand-words i { color: #b3223f; }
+.brand-words small { margin: 1px -.338em 0 0; font-weight: 500; font-size: .5294em; line-height: 12px; letter-spacing: .338em; color: var(--t3); }
+@media (max-width: 359px) { .brand-words { font-size: 15.5px; } }
 .sitenav-links { display: flex; gap: 2px; }
 .sitenav-utils { display: flex; align-items: center; gap: 8px; margin-left: auto; flex-shrink: 0; }
 .sitenav-icon { width: 36px; height: 36px; border-radius: var(--r-sm); background: var(--s2); border: 1px solid var(--br);
@@ -360,7 +368,7 @@ textarea.input { resize: vertical; min-height: 96px; line-height: 1.6; }
 @media (max-width: 359px) {
   .sitenav-auth { display: none; }
   .sitenav { gap: 8px; padding: 0 10px; }
-  .sitenav-brand { gap: 8px; }
+  .sitenav-brand { gap: 10px; }
 }
 /* Tablet + mobile (<1024): collapse inline links + secondary utils into the hamburger drawer */
 @media (max-width: 1023px) {

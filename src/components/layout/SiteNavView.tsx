@@ -92,11 +92,9 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
       <nav className="sitenav" aria-label="Primary">
         {/* Brand */}
         <Link href={authed ? '/dashboard' : '/'} className="sitenav-brand">
-          <img src="/icon-192.png" alt="" width={38} height={38} style={{ borderRadius: '22.27%', boxShadow: '0 0 0 1px rgba(255,255,255,.09)' }} />
-          <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
-            <strong style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, letterSpacing: '-0.01em', color: 'var(--t)' }}>AIU <span style={{ color: 'var(--accent-2)' }}>Vanguard</span></strong>
-            <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.18em', color: 'var(--t3)', textTransform: 'uppercase', marginTop: 2 }}>CS Department</span>
-          </span>
+          {/* The mark of src/app/icon.svg, drawn as lines so its edges stay sharp at this size. */}
+          <span className="brand-tile"><svg viewBox="103 126 306 267" width={25} height={22} aria-hidden="true"><defs><linearGradient id="nav-vl" gradientUnits="userSpaceOnUse" x1="120" y1="126" x2="256" y2="393"><stop stopColor="#de4360"/><stop offset="1" stopColor="#b01d3b"/></linearGradient><linearGradient id="nav-vr" gradientUnits="userSpaceOnUse" x1="392" y1="126" x2="256" y2="393"><stop stopColor="#a51b39"/><stop offset="1" stopColor="#6b1027"/></linearGradient><linearGradient id="nav-vw" gradientUnits="userSpaceOnUse" x1="0" y1="126" x2="0" y2="205"><stop stopColor="#fff"/><stop offset="1" stopColor="#d8d6df"/></linearGradient></defs><path d="M103 126 H188 L256 281 V393 Z" fill="url(#nav-vl)"/><path d="M409 126 H324 L256 281 V393 Z" fill="url(#nav-vr)"/><path d="M222 126 H290 L256 205 Z" fill="url(#nav-vw)"/></svg></span>
+          <span className="brand-words"><span>AIU <i>Vanguard</i></span><small>CS DEPARTMENT</small></span>
         </Link>
 
         {/* Main links (desktop inline) */}
