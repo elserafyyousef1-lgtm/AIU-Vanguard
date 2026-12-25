@@ -45,7 +45,7 @@
 .who small i { font-style: normal; color: var(--accent-green); }
 
 .scrollWrap { position: relative; flex: 1; min-height: 0; display: flex; }
-.scroll { outline: none; flex: 1; min-width: 0; overflow-y: auto; overscroll-behavior: contain; padding: 8px 24px 16px; display: flex; flex-direction: column; }
+.scroll { outline: none; flex: 1; min-width: 0; overflow-x: hidden; overflow-y: auto; touch-action: pan-y pinch-zoom; overscroll-behavior: contain; padding: 8px 24px 16px; display: flex; flex-direction: column; }
 .scroll > * { flex-shrink: 0; }
 .scroll > :first-child { margin-top: auto !important; }          /* a short chat sits next to the box where you write */
 .older { align-self: center; margin-bottom: 4px; border-radius: 20px; }
@@ -58,7 +58,12 @@
 .msg { position: relative; display: flex; flex-direction: column; align-items: flex-start; padding-top: 3px; }
 .msg[data-first] { padding-top: 12px; }
 .msg[data-mine] { align-items: flex-end; }
-.bubbleRow { position: relative; display: flex; align-items: center; max-width: min(78%, 580px); }
+.msg[data-mine] .acts { justify-content: flex-end; }
+.bubbleRow { position: relative; display: flex; align-items: center; max-width: min(78%, 580px); transition: transform .22s var(--ease-premium); }
+/* Phone: the arrow that comes out beside a message while it is pulled. */
+.pull { position: absolute; top: 50%; right: calc(100% + 10px); display: flex; align-items: center; justify-content: center; width: 34px; height: 34px; border-radius: 50%;
+  background: var(--s3); color: var(--t2); opacity: var(--pull, 0); transform: translateY(-50%) scale(calc(.5 + var(--pull, 0) * .5)); pointer-events: none; }
+.bubbleRow[data-ready] .pull { background: var(--accent); color: #fff; }
 .bubble { position: relative; min-width: 0; padding: 9px 14px 10px; border-radius: 19px; background: var(--s4); color: var(--t);
   font-size: 15px; line-height: 1.55; white-space: pre-wrap; overflow-wrap: anywhere; }
 .msg[data-mine] .bubble { background: var(--mine); color: #fff; }
@@ -86,6 +91,22 @@
 .meta b { display: inline-flex; align-items: center; gap: 3px; font-weight: 500; color: #7eb2ff; }
 .failed { margin: 4px 2px 0; padding: 4px 6px; border: none; background: none; color: #ff8a8a; font: 600 12.5px var(--font); cursor: pointer; }
 
+/* The message that is answered: above the answer, and above the box while you write it. */
+.quote, .replying { display: flex; align-items: center; gap: 10px; text-align: left; white-space: normal; }
+.quote { width: calc(100% + 12px); min-width: 130px; margin: -2px -6px 7px; padding: 6px 10px 7px; border: none; border-left: 3px solid var(--accent-text); border-radius: 10px;
+  background: rgba(255,255,255,.07); color: inherit; font-family: var(--font); cursor: pointer; }
+.bubble[data-photo] .quote { width: 100%; margin: 0 0 4px; border-radius: 14px 14px 6px 6px; }
+.quote > span, .replying > span { flex: 1; min-width: 0; }
+.quote b, .replying b { display: block; font-size: 12.5px; font-weight: 650; line-height: 1.5; color: var(--accent-text); overflow: hidden; white-space: nowrap; text-overflow: ellipsis; text-align: left; }
+.quote small, .replying small { display: -webkit-box; -webkit-box-orient: vertical; -webkit-line-clamp: 2; overflow: hidden; font-size: 13px; line-height: 1.5; color: var(--t2); text-align: start; }
+.quote img, .replying img { flex-shrink: 0; width: 40px; height: 40px; border-radius: 8px; object-fit: cover; }
+.msg[data-mine] .quote { border-left-color: #fff; background: rgba(0,0,0,.2); }
+.msg[data-mine] .quote b { color: #fff; }
+.msg[data-mine] .quote small { color: rgba(255,255,255,.84); }
+.replying { margin: 6px 6px 0; padding: 7px 4px 8px 12px; border-left: 3px solid var(--accent-text); border-radius: 12px 18px 10px 12px; background: var(--s4); animation: rise .16s var(--ease-premium); }
+.replying small { -webkit-line-clamp: 1; }
+.replying button { display: flex; align-items: center; justify-content: center; flex-shrink: 0; width: 38px; height: 38px; border: none; border-radius: 50%; background: none; color: var(--t2); cursor: pointer; }
+
 /* Computer: two quiet buttons appear beside the message under the pointer. */
 .tools { position: absolute; top: 50%; left: calc(100% + 6px); display: flex; translate: 0 -50%; opacity: 0; transition: opacity .14s; }
 .msg[data-mine] .tools { left: auto; right: calc(100% + 6px); flex-direction: row-reverse; }
@@ -94,7 +115,7 @@
 .msg:hover .tools, .tools:focus-within { opacity: 1; }
 @media (hover: none) { .tools { display: none; } }
 /* Phone: press the message and the same actions open under it. */
-.acts { display: flex; gap: 6px; margin: 7px 0 4px; animation: rise .16s var(--ease-premium); }
+.acts { display: flex; flex-wrap: wrap; gap: 6px; margin: 7px 0 4px; animation: rise .16s var(--ease-premium); }
 .acts button { display: inline-flex; align-items: center; gap: 7px; min-height: 38px; padding: 0 14px; border: 1px solid var(--br); border-radius: 12px; background: var(--s3);
   color: var(--t); font: 500 13.5px var(--font); cursor: pointer; }
 .acts button[data-danger] { color: #ff8a8a; }
@@ -138,7 +159,7 @@
 @keyframes pop { from { transform: scale(.4) } to { transform: none } }
 @keyframes rise { from { opacity: 0; transform: translateY(5px) } to { opacity: 1; transform: none } }
 
-@media (max-width: 1000px) { .side { width: 290px; } }
+@media (max-width: 1000px) { .side { width: 290px; } .bubbleRow { max-width: calc(100% - 140px); } }
 @media (max-width: 767px) {
   .main { padding: 0; }
   .main[data-chat="true"] { z-index: calc(var(--z-topnav) + 10); }   /* an open conversation covers the menu too */

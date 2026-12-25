@@ -15,8 +15,9 @@ import { Lightbox } from '@/components/ui/Lightbox'
 import { Modal } from '@/components/ui/Modal'
 import { RichLines } from '@/components/community/parts'
 import { VoiceNote, VoiceRecorder, canRecord, clipExt, type Clip } from '@/components/messages/Voice'
+import { useSwipeReply } from '@/components/messages/useSwipeReply'
 import toast from 'react-hot-toast'
-import { Loader2, ArrowUp, ArrowDown, Plus, ArrowLeft, MessageCircle, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Check, Ban, Search, MoreHorizontal, Copy, UserRound, Mic } from 'lucide-react'
+import { Loader2, ArrowUp, ArrowDown, Plus, ArrowLeft, MessageCircle, Trash2, Image as ImageIcon, X, Heart, CheckCheck, Check, Ban, Search, MoreHorizontal, Copy, UserRound, Mic, CornerUpLeft } from 'lucide-react'
 import { openConversation, CANT_MESSAGE } from '@/lib/chat'
 import { useOnlineUsers } from '@/lib/presence'
 import { setOpenChat } from '@/lib/notificationStore'
@@ -34,17 +35,21 @@ interface Message {
   id: string; conversation_id: string; sender_id: string
   content: string; image_url?: string | null; liked_at?: string | null; created_at: string
   read_at?: string | null; audio_path?: string | null; audio_secs?: number | null; audio_wave?: string | null
+  reply_to?: string | null
 }
 // A message on its way. It is on screen at once; it leaves this list when the saved one arrives.
 interface Outgoing {
   key: string; conv: string; content: string; photo: File | null; preview: string | null
   url: string | null                 // the uploaded photo, kept so "Try again" does not upload it twice
   voice?: Clip; audio?: string       // the same two for a voice message; `preview` is then its sound
+  reply: Message | null              // the message it answers
   before: Set<string>; at: number    // what was in the chat already, to recognise the saved copy of this one
   state: 'sending' | 'failed'
 }
 
 const VOICE = '🎤 Voice message'      // its text: the list of chats shows it, and so does an app that was not refreshed yet
+// One line about a message, for the quote above an answer.
+const inShort = (m: Message) => m.audio_path ? `${VOICE} · ${Math.floor((m.audio_secs || 1) / 60)}:${String((m.audio_secs || 1) % 60).padStart(2, '0')}` : m.content.slice(0, 220) || '📷 Photo'
 // Recordings that could not be sent. They wait here while the page is left, because nobody can record the same thing twice.
 const unsent: Record<string, Outgoing[]> = {}
 
@@ -121,6 +126,10 @@ export default function MessagesPage() {
   const [openMsg, setOpenMsg] = useState<string | null>(null)   // phone: the message whose actions are open
   const [zoom, setZoom] = useState<string | null>(null)
   const [recording, setRecording] = useState<string | null>(null)   // the conversation a voice message is recorded for
+  const [replyTo, setReplyTo] = useState<Message | null>(null)       // the message being answered
+  const [quoted, setQuoted] = useState<Record<string, Message>>({})  // answered messages that are older than what is loaded
+  const quotedRef = useRef(quoted)
+  quotedRef.current = quoted
   const sentAt = useRef(0)                                   // the send button turns into the microphone
   const [away, setAway] = useState(false)                    // scrolled up, away from the newest message
   const [below, setBelow] = useState(0)                      // messages that arrived meanwhile
@@ -132,6 +141,7 @@ export default function MessagesPage() {
   const [hasOlder, setHasOlder] = useState(false)
   const howMany = useRef(PAGE)
   const keepPlace = useRef<number | null>(null)              // distance from the end, while older messages are added above
+  const other = (c: Conversation): Party => (c.student_id === userId ? c.staff : c.student)
   const lastSeenId = useRef<string | null>(null)
   const threadRef = useRef<HTMLElement>(null)
   const mounted = useRef(true)
@@ -180,6 +190,14 @@ export default function MessagesPage() {
 
   useEffect(() => { loadConvos() }, [loadConvos])
 
+  const loadQuoted = useCallback(async (rows: Message[]) => {
+    const here = new Set(rows.map(m => m.id))
+    const ids = Array.from(new Set(rows.map(m => m.reply_to).filter((id): id is string => !!id && !here.has(id) && !quotedRef.current[id])))
+    if (!ids.length) return
+    const { data } = await supabase.from('messages').select('*').in('id', ids)
+    if (data?.length) setQuoted(q => ({ ...q, ...Object.fromEntries((data as Message[]).map(m => [m.id, m])) }))
+  }, [])   // eslint-disable-line react-hooks/exhaustive-deps
+
   const loadMessages = useCallback(async (convId: string) => {
     const seq = ++loadSeq.current
     const { data, error } = await supabase
@@ -199,6 +217,7 @@ export default function MessagesPage() {
       setFreshId(first)
     }
     setMessages(rows)
+    void loadQuoted(rows)
     // Mark incoming messages as read. Only when the page is in front of somebody: a chat left open in another
     // tab is not a chat that was read, and the sender must not see "Seen".
     if (userId && document.visibilityState === 'visible') {
@@ -212,7 +231,7 @@ export default function MessagesPage() {
         .update({ read_at: new Date().toISOString() })
         .eq('user_id', userId).eq('conversation_id', convId).is('read_at', null)
     }
-  }, [userId])
+  }, [userId, loadQuoted])
 
   useEffect(() => { if (activeId) { pinnedRef.current = true; loadMessages(activeId).then(() => loadConvos()) } }, [activeId, loadMessages, loadConvos])
   // Only auto-scroll to the newest message when the user is already near the bottom — never
@@ -325,7 +344,7 @@ export default function MessagesPage() {
   }, [userId])
   // A draft belongs to one person: it waits in its own chat and never shows up in another one.
   useEffect(() => {
-    setAsk(null); setOpenMsg(null); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
+    setAsk(null); setOpenMsg(null); setReplyTo(null); setQuoted({}); setMessages([]); setThreadFailed(false); setThreadLoading(!!activeId)
     setFreshId(null); freshFor.current = null; goToFresh.current = false; setAway(false); setBelow(0)
     setHasOlder(false); howMany.current = PAGE; keepPlace.current = null; lastSeenId.current = null
     setRecording(null)                                 // moving to another person throws a recording away
@@ -348,7 +367,7 @@ export default function MessagesPage() {
       .on('postgres_changes', { event: '*', schema: 'public', table: 'messages' }, (payload: any) => {
         // '*' (not just INSERT) so read receipts (read_at) and likes update live too.
         // A deleted row arrives with its id only.
-        if (payload.eventType === 'DELETE') setMessages(prev => prev.filter(m => m.id !== payload.old?.id))
+        if (payload.eventType === 'DELETE') { setMessages(prev => prev.filter(m => m.id !== payload.old?.id)); setReplyTo(r => r?.id === payload.old?.id ? null : r) }
         const convId = payload.new?.conversation_id
         if (activeRef.current && convId === activeRef.current) loadMessages(convId)
         loadConvos()
@@ -412,10 +431,13 @@ export default function MessagesPage() {
           if (upErr) throw upErr
           item.audio = path
         }
-        const { data, error } = await supabase.from('messages').insert({
+        const save = () => supabase.from('messages').insert({
           conversation_id: item.conv, sender_id: userId, content: item.content, image_url: item.url,
           ...(item.audio ? { audio_path: item.audio, audio_secs: item.voice!.secs, audio_wave: item.voice!.wave } : null),
+          ...(item.reply ? { reply_to: item.reply.id } : null),
         }).select('*').single()
+        let { data, error } = await save()
+        if (error?.code === '23503' && item.reply) { item.reply = null; ({ data, error } = await save()) }   // the answered message was deleted meanwhile
         if (error) throw error
         if (activeRef.current === item.conv) setMessages(prev => prev.some(m => m.id === (data as any).id) ? prev : [...prev, data as any])
         dropOutgoing(item)
@@ -462,11 +484,12 @@ export default function MessagesPage() {
     const body = text.trim()
     if ((!body && !imgFile) || !activeId || !userId) return
     const item: Outgoing = {
-      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: body, photo: imgFile, preview: imgPreview, url: null,
+      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: body, photo: imgFile, preview: imgPreview, url: null, reply: replyTo,
       before: new Set(messages.map(m => m.id)), at: Date.now(), state: 'sending',
     }
     setOutbox(o => [...o, item])
     setText(''); delete drafts[`${userId}:${activeId}`]
+    setReplyTo(null)
     setImgFile(null); setImgPreview(null)             // the preview now belongs to the message on its way
     pinnedRef.current = true; setFreshId(null); sentAt.current = Date.now()
     taRef.current?.focus()
@@ -477,10 +500,10 @@ export default function MessagesPage() {
     setRecording(null); sentAt.current = Date.now()
     if (!activeId || !userId) return
     const item: Outgoing = {
-      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: VOICE, photo: null, preview: URL.createObjectURL(clip.blob), url: null, voice: clip,
+      key: `${Date.now()}-${Math.random()}`, conv: activeId, content: VOICE, photo: null, preview: URL.createObjectURL(clip.blob), url: null, voice: clip, reply: replyTo,
       before: new Set(messages.map(m => m.id)), at: Date.now(), state: 'sending',
     }
-    setOutbox(o => [...o, item])
+    setOutbox(o => [...o, item]); setReplyTo(null)
     pinnedRef.current = true; setFreshId(null)
     deliver(item)
   }
@@ -498,6 +521,7 @@ export default function MessagesPage() {
   const deleteMessage = async (m: Message) => {
     const { error } = await supabase.from('messages').delete().eq('id', m.id)
     if (error) { toast.error('Could not delete the message.'); return }
+    setReplyTo(r => r?.id === m.id ? null : r)
     const photo = m.image_url?.split('/post-images/')[1]
     if (photo) void supabase.storage.from('post-images').remove([decodeURIComponent(photo)])
     if (m.audio_path) void supabase.storage.from('voice').remove([m.audio_path])
@@ -507,6 +531,27 @@ export default function MessagesPage() {
   const copyMessage = async (m: Message) => {
     setOpenMsg(null)
     try { await navigator.clipboard.writeText(m.content); toast.success('Copied.') } catch { toast.error('Your browser did not allow copying.') }
+  }
+
+  const startReply = (m: Message) => { setOpenMsg(null); setReplyTo(m); taRef.current?.focus({ preventScroll: true }) }
+  // Press the quote: go to the message it is about. An old one is loaded first.
+  const goTo = async (id: string) => {
+    const box = scrollRef.current, find = () => box?.querySelector<HTMLElement>(`[data-id="${id}"]`)
+    if (!box) return
+    pinnedRef.current = false
+    if (!find()) {
+      const conv = activeId, since = quoted[id]?.created_at
+      if (!conv || !since) return
+      const { count } = await supabase.from('messages').select('id', { count: 'exact', head: true }).eq('conversation_id', conv).gte('created_at', since)
+      if (!count || activeRef.current !== conv) return
+      howMany.current = Math.max(howMany.current, count + 20)
+      await loadMessages(conv)
+      await new Promise(done => setTimeout(done, 80))
+    }
+    const msg = find()
+    if (!msg) return
+    box.scrollTo({ top: msg.offsetTop + (msg.offsetParent === box ? 0 : (msg.offsetParent as HTMLElement).offsetTop) - (box.clientHeight - msg.offsetHeight) / 2, behavior: 'smooth' })
+    msg.animate([{ background: 'transparent' }, { background: 'rgba(255,92,120,.2)', offset: .25 }, { background: 'rgba(255,92,120,.2)', offset: .6 }, { background: 'transparent' }], { duration: 1500 })
   }
 
   // Like / unlike a message (double-click or heart button)
@@ -522,7 +567,6 @@ export default function MessagesPage() {
     }
   }
 
-  const other = (c: Conversation): Party => (c.student_id === userId ? c.staff : c.student)
   const isOnline = (p: Party) => onlineIds.has(p.id) && !blocked.has(p.id)
   const activeConvo = convos.find(c => c.id === activeId)
 
@@ -542,6 +586,7 @@ export default function MessagesPage() {
   const showList = !activeConvo
   const person = activeConvo ? other(activeConvo) : null
   const iBlocked = !!person && blocked.has(person.id)
+  const swipe = useSwipeReply(id => { const m = messages.find(x => x.id === id); if (m) startReply(m) }, !iBlocked)
   const shownConvos = listQ.trim() ? convos.filter(c => nameMatches(other(c).full_name, listQ)) : convos
   const lastMine = [...messages].reverse().find(m => m.sender_id === userId)
 
@@ -556,17 +601,33 @@ export default function MessagesPage() {
     days[days.length - 1].items.push({ m, first: !near(messages[i - 1], m), last: !near(m, messages[i + 1]) })
   })
 
+  const byId = new Map(messages.map(m => [m.id, m]))
+  const nameOf = (m: Message) => m.sender_id === userId ? 'You' : person?.full_name ?? ''
+  // The message that is answered, small, above the answer.
+  const quote = (id?: string | null, known?: Message | null) => {
+    const q = known ?? (id ? byId.get(id) ?? quoted[id] : null)
+    if (!id && !q) return null
+    return (
+      <button type="button" className={css.quote} onClick={() => void goTo(q?.id ?? id!)} onDoubleClick={e => e.stopPropagation()} aria-label={q ? `Answer to ${nameOf(q)}: ${inShort(q)}. Go to that message` : 'Go to the message this answers'}>
+        <span><b dir="auto">{q ? nameOf(q) : '…'}</b><small dir="auto">{q ? inShort(q) : '…'}</small></span>
+        {q?.image_url && <img src={q.image_url} alt="" />}
+      </button>
+    )
+  }
+
   const bubble = ({ m, first, last }: { m: Message; first: boolean; last: boolean }) => {
     const mine = m.sender_id === userId
     return (
       <Fragment key={m.id}>
         {m.id === freshId && <div ref={freshRef} className={css.fresh}>New</div>}
-        <div className={css.msg} data-mine={mine || undefined} data-first={first || undefined} data-last={last || undefined} data-liked={m.liked_at ? '' : undefined}>
-          <div className={css.bubbleRow}>
-            <div className={css.bubble} data-photo={m.image_url ? '' : undefined} data-emoji={!m.image_url && EMOJI_ONLY.test(m.content) ? '' : undefined}
+        <div className={css.msg} data-mine={mine || undefined} data-first={first || undefined} data-last={last || undefined} data-liked={m.liked_at ? '' : undefined} data-id={m.id}>
+          <div className={css.bubbleRow} data-row>
+            <span className={css.pull} aria-hidden><CornerUpLeft size={17} /></span>
+            <div className={css.bubble} data-photo={m.image_url ? '' : undefined} data-emoji={!m.image_url && !m.reply_to && EMOJI_ONLY.test(m.content) ? '' : undefined}
               title={new Date(m.created_at).toLocaleString('en-EG', { dateStyle: 'medium', timeStyle: 'short' })}
               onDoubleClick={() => toggleMessageLike(m)}
               onClick={e => { if (byTouch() && !(e.target as HTMLElement).closest('a, button, input')) setOpenMsg(o => o === m.id ? null : m.id) }}>
+              {quote(m.reply_to)}
               {m.image_url && (
                 <button type="button" className={css.photo} aria-label="Open the picture" onClick={() => setZoom(m.image_url!)} onDoubleClick={e => e.stopPropagation()}>
                   <img src={m.image_url} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} />
@@ -578,6 +639,7 @@ export default function MessagesPage() {
               {m.liked_at && <span className={css.heart} role="img" aria-label="Liked"><Heart size={12} fill="currentColor" /></span>}
             </div>
             <div className={css.tools}>
+              {!iBlocked && <button type="button" onClick={() => startReply(m)} aria-label="Reply" title="Reply"><CornerUpLeft size={16} /></button>}
               <button type="button" onClick={() => toggleMessageLike(m)} aria-label={m.liked_at ? 'Unlike' : 'Like'} title={m.liked_at ? 'Unlike' : 'Like'}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /></button>
               {m.content && !m.audio_path && <button type="button" onClick={() => copyMessage(m)} aria-label="Copy" title="Copy"><Copy size={15} /></button>}
               {mine && <button type="button" onClick={() => askDelete(m)} aria-label="Delete" title="Delete"><Trash2 size={15} /></button>}
@@ -585,6 +647,7 @@ export default function MessagesPage() {
           </div>
           {openMsg === m.id && (
             <div className={css.acts}>
+              {!iBlocked && <button type="button" onClick={() => startReply(m)}><CornerUpLeft size={16} /> Reply</button>}
               <button type="button" onClick={() => toggleMessageLike(m)}><Heart size={16} fill={m.liked_at ? 'currentColor' : 'none'} /> {m.liked_at ? 'Unlike' : 'Like'}</button>
               {m.content && !m.audio_path && <button type="button" onClick={() => copyMessage(m)}><Copy size={15} /> Copy</button>}
               {mine && <button type="button" data-danger onClick={() => { setOpenMsg(null); askDelete(m) }}><Trash2 size={15} /> Delete</button>}
@@ -706,7 +769,7 @@ export default function MessagesPage() {
                 </header>
 
                 <div className={css.scrollWrap}>
-                  <div ref={scrollRef} className={css.scroll} role="log" aria-label={`Messages with ${person.full_name}`} tabIndex={0}
+                  <div ref={scrollRef} className={css.scroll} role="log" aria-label={`Messages with ${person.full_name}`} tabIndex={0} {...swipe}
                     onScroll={e => {
                       const el = e.currentTarget, gap = el.scrollHeight - el.scrollTop - el.clientHeight
                       // Only moving up lets go of the newest message: a picture that has just loaded also makes a gap.
@@ -735,7 +798,8 @@ export default function MessagesPage() {
                     {!threadLoading && waiting.map(o => (
                       <div key={o.key} className={css.msg} data-mine data-first data-last>
                         <div className={css.bubbleRow}>
-                          <div className={css.bubble} data-state={o.state} data-photo={o.photo ? '' : undefined} data-emoji={!o.preview && EMOJI_ONLY.test(o.content) ? '' : undefined}>
+                          <div className={css.bubble} data-state={o.state} data-photo={o.photo ? '' : undefined} data-emoji={!o.preview && !o.reply && EMOJI_ONLY.test(o.content) ? '' : undefined}>
+                            {o.reply && quote(null, o.reply)}
                             {o.voice && <VoiceNote url={o.preview} secs={o.voice.secs} wave={o.voice.wave} mine from={{ name: navUser?.name, url: navUser?.avatarUrl }} />}
                             {o.photo && o.preview && <span className={css.photo}><img src={o.preview} alt="" onLoad={() => { if (pinnedRef.current) scrollToBottom() }} /></span>}
                             {o.content && !o.voice && <p><RichLines text={o.content} color="#fff" /></p>}
@@ -763,6 +827,13 @@ export default function MessagesPage() {
                 ) : (
                   <div className={css.foot}>
                     <div className={css.box}>
+                      {replyTo && (
+                        <div className={css.replying}>
+                          <span><b dir="auto">{replyTo.sender_id === userId ? 'Reply to yourself' : `Reply to ${person.full_name}`}</b><small dir="auto">{inShort(replyTo)}</small></span>
+                          {replyTo.image_url && <img src={replyTo.image_url} alt="" />}
+                          <button type="button" onMouseDown={e => e.preventDefault()} onClick={() => setReplyTo(null)} aria-label="Cancel the reply"><X size={17} /></button>
+                        </div>
+                      )}
                       {recording === activeId ? <VoiceRecorder onSend={sendVoice} onClose={why => { setRecording(null); sentAt.current = Date.now(); if (why) complain(why) }} /> : <>
                       {imgPreview && (
                         <div className={css.picked}>
@@ -780,6 +851,7 @@ export default function MessagesPage() {
                           value={text}
                           onChange={e => { setText(e.target.value); drafts[`${userId}:${activeId}`] = e.target.value }}
                           onKeyDown={e => {
+                            if (e.key === 'Escape' && replyTo) { setReplyTo(null); return }
                             // On a phone the Enter key makes a new line, as in every chat app; the round button sends.
                             if (e.key === 'Enter' && !e.shiftKey && !e.nativeEvent.isComposing && !byTouch()) { e.preventDefault(); sendMessage() }
                           }}
