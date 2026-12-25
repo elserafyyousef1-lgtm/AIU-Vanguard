@@ -42,7 +42,7 @@ export function InstallSteps({ mode, onClose }: { mode: InstallMode | null; onCl
     <div onClick={e => e.target === e.currentTarget && onClose()} style={{ position: 'fixed', inset: 0, zIndex: Z.modal, background: 'rgba(0,0,0,.62)', display: 'flex', alignItems: 'flex-end', justifyContent: 'center', padding: 14 }}>
       <div role="dialog" aria-modal="true" aria-label="تثبيت البرنامج" dir="rtl" style={{ width: 'min(430px,100%)', marginBottom: 'env(safe-area-inset-bottom)', background: 'var(--s2)', border: '1px solid var(--br2)', borderRadius: 18, padding: 20, animation: 'scaleIn .22s var(--ease-premium)' }}>
         <div style={{ display: 'flex', alignItems: 'center', gap: 12, marginBottom: 14 }}>
-          <img src="/icon-192.png" alt="" width={42} height={42} style={{ borderRadius: 11 }} />
+          <img src="/icon-192.png" alt="" width={42} height={42} />
           <strong style={{ flex: 1, fontSize: 16, color: 'var(--t)' }}>نزّل AIU Vanguard</strong>
           <button onClick={onClose} aria-label="قفل" className="icon-btn" style={{ marginInlineEnd: -8 }}><X size={18} /></button>
         </div>

@@ -1,6 +1,6 @@
 // 1. The "no internet" page. Pages, course files and messages are never stored on the device.
 // 2. Notifications of the installed app: they arrive here also while the site is closed.
-const CACHE = 'aiu-offline-v2'
+const CACHE = 'aiu-offline-v3'
 const ICON = '/icon-192.png'
 self.addEventListener('install', (e) => {
   e.waitUntil(caches.open(CACHE).then((c) => c.addAll(['/offline.html', ICON])).then(() => self.skipWaiting()))

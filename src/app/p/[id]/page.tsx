@@ -38,8 +38,8 @@ export async function generateMetadata({ params }: { params: { id: string } }): 
     metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://aiu-hub.vercel.app'),
     title: { absolute: title }, description,
     robots: { index: false, follow: false },   // for people who get the link, not for search engines
-    openGraph: { type: 'article', siteName: 'AIU Vanguard', title, description, images: [image || '/icon-512.png'] },
-    twitter: { card: image ? 'summary_large_image' : 'summary', title, description, images: [image || '/icon-512.png'] },
+    openGraph: { type: 'article', siteName: 'AIU Vanguard', title, description, images: [image || '/og.jpg'] },
+    twitter: { card: 'summary_large_image', title, description, images: [image || '/og.jpg'] },
   }
 }
 

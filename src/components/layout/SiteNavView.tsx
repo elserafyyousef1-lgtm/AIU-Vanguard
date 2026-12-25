@@ -92,7 +92,7 @@ export function SiteNavView({ active, user, isAdmin = false, loading, onLogout }
       <nav className="sitenav" aria-label="Primary">
         {/* Brand */}
         <Link href={authed ? '/dashboard' : '/'} className="sitenav-brand">
-          <img src="/icon-192.png" alt="" width={38} height={38} style={{ borderRadius: 9, boxShadow: 'var(--shadow-crimson)' }} />
+          <img src="/icon-192.png" alt="" width={38} height={38} style={{ borderRadius: '22.27%', boxShadow: '0 0 0 1px rgba(255,255,255,.09)' }} />
           <span style={{ display: 'flex', flexDirection: 'column', lineHeight: 1.05 }}>
             <strong style={{ fontFamily: 'var(--font-display)', fontWeight: 700, fontSize: 16, letterSpacing: '-0.01em', color: 'var(--t)' }}>AIU <span style={{ color: 'var(--accent-2)' }}>Vanguard</span></strong>
             <span style={{ fontFamily: 'var(--font-mono)', fontSize: 9.5, letterSpacing: '0.18em', color: 'var(--t3)', textTransform: 'uppercase', marginTop: 2 }}>CS Department</span>

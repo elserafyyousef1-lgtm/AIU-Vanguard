@@ -146,7 +146,7 @@ function LoginForm() {
       }}>
         {/* Logo */}
         <div style={{ textAlign:'center', marginBottom:28 }}>
-          <img src="/icon-192.png" alt="AIU Vanguard" width={64} height={64} style={{ display:'block', margin:'0 auto 14px', borderRadius:15, boxShadow:'var(--shadow-crimson)' }} />
+          <img src="/icon-192.png" alt="AIU Vanguard" width={64} height={64} style={{ display:'block', margin:'0 auto 14px', borderRadius:'22.27%', boxShadow:'0 0 0 1px rgba(255,255,255,.09)' }} />
           <h1 style={{ fontSize:22, fontWeight:800, color:'var(--t)', letterSpacing:'-0.02em' }}>
             {mode === 'login' ? 'Welcome back' : 'Create account'}
           </h1>

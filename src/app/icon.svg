@@ -1,13 +1,1 @@
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512">
-  <!-- AIU Vanguard: night tile, silver letters, the I in deep crimson -->
-  <defs>
-    <linearGradient id="n" x1="0" y1="0" x2="0" y2="1"><stop offset="0" stop-color="#2a1e29"/><stop offset=".55" stop-color="#130e15"/><stop offset="1" stop-color="#0a080b"/></linearGradient>
-    <radialGradient id="g" cx=".5" cy="1.08" r=".78"><stop offset="0" stop-color="#8a1a34" stop-opacity=".85"/><stop offset=".45" stop-color="#5a1024" stop-opacity=".5"/><stop offset="1" stop-color="#3d0a18" stop-opacity="0"/></radialGradient>
-  </defs>
-  <rect width="512" height="512" rx="114" fill="url(#n)"/>
-  <rect width="512" height="512" rx="114" fill="url(#g)"/>
-  <g transform="translate(256 256) scale(1.24) translate(-273 -256)"><g transform="translate(-10 0)" >
-<path d="M102 336 L164 176 H204 L266 336 H227 L184 221 L141 336 Z" fill="#fff"/>
-<rect x="284" y="176" width="36" height="160" rx="4" fill="#b3223f"/>
-<path d="M344 176 H380 V277 A24.5 24.5 0 0 0 429 277 V176 H430 H465 V276 A60.5 60.5 0 0 1 344 276 Z" fill="#fff"/></g></g>
-</svg>
+<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 512 512"><!-- AIU Vanguard: calm black tile, the I in deep red; both sides mirror each other --><rect width="512" height="512" rx="114" fill="#111014"/><g transform="translate(256 256) scale(1.12) translate(-256 -256)"><path d="M92 332 L135 180 H175 L218 332 H182 L155 224 L128 332 Z" fill="#edebf0"/><rect x="240" y="180" width="32" height="152" fill="#9e1f3a"/><path d="M294 180 H327 V269 A30 30 0 0 0 387 269 V180 H420 V269 A63 63 0 0 1 294 269 Z" fill="#edebf0"/></g></svg>

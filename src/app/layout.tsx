@@ -7,7 +7,11 @@ import { ErrorReporterMount } from '@/components/ui/ErrorReporterMount'
 import { ServiceWorker } from '@/components/ui/ServiceWorker'
 import '@/styles/globals.css'
 
+// The picture under a link of the site when somebody sends it (WhatsApp, Facebook, Telegram…), whatever the page.
+const card = { url: '/og.jpg', width: 1200, height: 630, alt: 'AIU Vanguard' }
+
 export const metadata: Metadata = {
+  metadataBase: new URL(process.env.NEXT_PUBLIC_APP_URL || 'https://aiu-hub.vercel.app'),
   title: { default: 'AIU Vanguard', template: '%s | AIU Vanguard' },
   description: 'The ultimate study platform for Alamein International University — Computer Science',
   keywords: ['AIU', 'Alamein', 'CS', 'Computer Science', 'Study', 'Database Systems', 'Differential Equations'],
@@ -19,7 +23,9 @@ export const metadata: Metadata = {
     title: 'AIU Vanguard',
     description: 'Elite study platform for AIU CS students',
     siteName: 'AIU Vanguard',
+    images: [card],
   },
+  twitter: { card: 'summary_large_image', images: [card] },
 }
 
 export const viewport: Viewport = {
